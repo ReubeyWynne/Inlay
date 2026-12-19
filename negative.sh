@@ -29,3 +29,42 @@ sed -i 's/Iterations = 500/Replay = "82_GSendfAq2"/' Buffer/HtmlBuffer.test.cs
 reject Tests INLAY100
 grep -Eq 'HtmlBuffer[.]test[.]cs[(][0-9]+.*INLAY100' build.log || { cat build.log; exit 1; }
 grep 'INLAY100' build.log | grep -F '82_GSendfAq2' || { cat build.log; exit 1; }
+
+cat > Tests/Failures.cs <<'CS'
+public class Failures
+{
+    [Test, Inlay.ForAll(Iterations = 1)]
+    public bool BrokenPredicate(int n) => false;
+
+    [Test, Inlay.ForAll(Iterations = 1)]
+    public async Task<bool> BrokenAsyncPredicate(int n)
+    {
+        await Task.Yield();
+        return false;
+    }
+
+    [Test, Inlay.ForAll(Iterations = 1)]
+    public async Task BrokenAssertion(int n)
+    {
+        await Task.Yield();
+        throw new InvalidOperationException("assertion after await");
+    }
+}
+CS
+reject Tests INLAY100
+for name in BrokenPredicate BrokenAsyncPredicate BrokenAssertion; do
+    grep 'INLAY100' build.log | grep -F "$name" || { cat build.log; exit 1; }
+done
+grep 'INLAY100' build.log | grep -F 'assertion after await'
+cat > Tests/Directory.Build.targets <<'XML'
+<Project>
+  <Target Name="CheckReport">
+    <InlayReadReport Report="$(MSBuildProjectDirectory)/bad.trx" ExitCode="0"/>
+  </Target>
+</Project>
+XML
+for mode in missing malformed; do
+    if [[ "$mode" == malformed ]]; then echo '<broken' > Tests/bad.trx; fi
+    if dotnet msbuild Tests/Tests.csproj -t:CheckReport > report.log 2>&1; then exit 1; fi
+    grep -F INLAY101 report.log || { cat report.log; exit 1; }
+done
