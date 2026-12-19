@@ -28,10 +28,12 @@ Set VerifyOnBuild on the runner project to execute its whole test suite after bu
 
 The isolation test loads the output DLL, checks the complete list of types, checks declared method names and rejects non-System assembly references. This checks the sample’s metadata. It does not establish byte-for-byte equality with the original Hyper binary.
 
-## Pushing a matching version tag publishes all four packages.
+## Increasing the version on main publishes all four packages and a GitHub Release.
 
-Set `Version` in `Directory.Build.props` and commit the change. Tag that commit with the exact version, optionally prefixed with `v`. Pushing the tag starts publication, including for prereleases. A version mismatch fails verification. Branch pushes and pull requests only run verification.
+Increase `Version` in `Directory.Build.props` and merge the change into `main`. The workflow compares NuGet versions across the whole push. Pull requests, unchanged versions and decreases only run verification.
 
-To retry or publish a tag that predates this workflow, first check that `main` contains the intended release source. Open [the publishing workflow](https://github.com/ReubeyWynne/Inlay/actions/workflows/publish.yml), choose **Run workflow** on `main` and enter the exact project version without a prefix. This builds the current main commit. Leave the version blank to verify only.
+After both verification scripts pass, the workflow publishes the four tested packages through the `Nuget` environment. It then creates a GitHub Release with generated notes and a `v` tag on the verified commit. Versions such as `0.1.0-preview.4` produce prereleases.
 
-The build job runs both verification scripts. The publish job downloads the tested packages and authenticates as `deydotci` through NuGet trusted publishing in the `Nuget` environment. A retry skips package versions that NuGet already contains.
+You can still push a matching version tag with or without the `v` prefix. The release uses that tag. To retry a failed job, rerun the original workflow run so that the commit stays the same. Retries skip existing package versions and releases.
+
+For a manual release, open [the publishing workflow](https://github.com/ReubeyWynne/Inlay/actions/workflows/publish.yml), select **Run workflow** on `main` and enter the exact version without a prefix. Leave it blank to verify only.
