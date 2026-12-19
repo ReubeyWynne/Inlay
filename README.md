@@ -27,8 +27,10 @@ Set VerifyOnBuild on the runner project to execute its whole test suite after bu
 
 The isolation test loads the output DLL, checks the complete list of types, checks declared method names and rejects non-System assembly references. This checks the sample’s metadata. It does not establish byte-for-byte equality with the original Hyper binary.
 
-## Maintainers can publish the four verified packages from main.
+## Pushing a matching version tag publishes all four packages.
 
-Set the version in `Directory.Build.props` before releasing. Open [the publishing workflow](https://github.com/ReubeyWynne/Inlay/actions/workflows/publish.yml), choose **Run workflow** on `main` and enter that exact version. Leave the version blank to run verification alone.
+Set `Version` in `Directory.Build.props` and commit the change. Tag that commit with the exact version, optionally prefixed with `v`. Pushing the tag starts publication, including for prereleases. A version mismatch fails verification. Branch pushes and pull requests only run verification.
 
-The build job runs both verification scripts. The publish job downloads the tested packages and authenticates as `deydotci` through NuGet trusted publishing in the `Nuget` environment. Only a manual run with a matching version can publish. A retry skips package versions that NuGet already contains.
+To retry or publish a tag that predates this workflow, first check that `main` contains the intended release source. Open [the publishing workflow](https://github.com/ReubeyWynne/Inlay/actions/workflows/publish.yml), choose **Run workflow** on `main` and enter the exact project version without a prefix. This builds the current main commit. Leave the version blank to verify only.
+
+The build job runs both verification scripts. The publish job downloads the tested packages and authenticates as `deydotci` through NuGet trusted publishing in the `Nuget` environment. A retry skips package versions that NuGet already contains.

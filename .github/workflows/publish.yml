@@ -3,6 +3,7 @@ name: Verify and publish Inlay
 on:
   push:
     branches: [main]
+    tags: ['[0-9]*.[0-9]*.[0-9]*', 'v[0-9]*.[0-9]*.[0-9]*']
   pull_request:
   workflow_dispatch:
     inputs:
@@ -32,6 +33,9 @@ jobs:
           REQUESTED: ${{ inputs.version }}
         run: |
           version=$(dotnet msbuild Inlay.Build/Inlay.Build.csproj -getProperty:Version)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            REQUESTED="${GITHUB_REF_NAME#v}"
+          fi
           if [[ -n "$REQUESTED" && "$REQUESTED" != "$version" ]]; then
             echo "::error::The project version is $version. Check the requested version."
             exit 1
@@ -49,7 +53,9 @@ jobs:
 
   publish:
     needs: verify
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.version != ''
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.version != '')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: Nuget
