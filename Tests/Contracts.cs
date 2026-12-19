@@ -10,6 +10,8 @@ public class Contracts
     [Test]
     public void ProductionIsolation()
     {
+        ProductionAssembly.Load(Library).ExcludesFixturesFrom(typeof(Contracts).Assembly)
+            .ExcludesReferences("TUnit", "Inlay", "CsCheck");
         var dll = System.Reflection.Assembly.LoadFile(Library);
         var types = dll.GetTypes();
         if (types.Length != 1 || types[0].FullName != "Hyper.HtmlBuffer")
@@ -29,6 +31,7 @@ public class Contracts
     {
         var consumer = new Consumer("using Hyper; using System.Collections.Generic;", Library);
         consumer.Rejects("CS0122", "HtmlBuffer buffer;");
+        consumer.WithAspNetCore().Compiles("Microsoft.AspNetCore.Http.IResult result;");
         consumer.Compiles("var xs = new List<int>();");
         consumer.Infers<List<int>>("new List<int>()");
         consumer.Rejects("CS0029", "string s = 123;");

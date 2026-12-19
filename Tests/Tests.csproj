@@ -12,6 +12,7 @@
     <PackageReference Include="Inlay.CsCheck" Version="$(Version)" />
     <PackageReference Include="Inlay.Build" Version="$(Version)" PrivateAssets="all"/>
     <PackageReference Include="Inlay.Static" Version="$(Version)" PrivateAssets="all"/>
+    <FrameworkReference Include="Microsoft.AspNetCore.App"/>
     <Using Include="TUnit.Core"/>
   </ItemGroup>
 </Project>
