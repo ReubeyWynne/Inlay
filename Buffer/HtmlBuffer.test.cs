@@ -1,10 +1,12 @@
+using Inlay;
+
 namespace Hyper;
 
 internal sealed partial class HtmlBuffer
 {
     public class Companion
     {
-        [Test, Inlay.Property(Iterations = 500)]
+        [Test, ForAll(Iterations = 500)]
         public void Bytes(byte[] first, byte[] second)
         {
             using var buf = new HtmlBuffer(1);
