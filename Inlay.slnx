@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="Buffer/Buffer.csproj" />
+  <Project Path="Inlay.Build/Inlay.Build.csproj" />
+  <Project Path="Inlay.Compilation/Inlay.Compilation.csproj" />
+  <Project Path="Inlay.Static/Inlay.Static.csproj" />
+  <Project Path="Tests/Tests.csproj" />
+  <Project Path="Inlay.CsCheck/Inlay.CsCheck.csproj" />
+</Solution>

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <EnableTUnitSourceGeneration>false</EnableTUnitSourceGeneration>
+    <TUnitReflectionScanner>true</TUnitReflectionScanner>
+    <InlaySource>../Buffer</InlaySource>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="TUnit" Version="1.95.7"/>
+    <PackageReference Include="Inlay.Compilation" Version="0.1.0-preview.2"/>
+    <ProjectReference Include="../Buffer/Buffer.csproj" ReferenceOutputAssembly="false"/>
+    <None Include="../Buffer/bin/$(Configuration)/$(TargetFramework)/Buffer.dll" Link="inspection/Buffer.dll" CopyToOutputDirectory="PreserveNewest"/>
+    <PackageReference Include="Inlay.CsCheck" Version="0.1.0-preview.2" />
+    <PackageReference Include="Inlay.Build" Version="0.1.0-preview.2" PrivateAssets="all"/>
+    <PackageReference Include="Inlay.Static" Version="0.1.0-preview.2" PrivateAssets="all"/>
+    <Using Include="TUnit.Core"/>
+  </ItemGroup>
+</Project>

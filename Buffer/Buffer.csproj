@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Inlay.Build" Version="0.1.0-preview.2" PrivateAssets="all"/>
+    <PackageReference Include="Inlay.Static" Version="0.1.0-preview.2" PrivateAssets="all"/>
+  </ItemGroup>
+</Project>

@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup>
+    <Reference Include="$(MSBuildThisFileDirectory)../analyzers/dotnet/cs/Inlay.Static.dll" Private="false"/>
+  </ItemGroup>
+</Project>

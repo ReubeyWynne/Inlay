@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="Inlay.Compilation.targets"/>
+  <ItemGroup>
+    <None Update="Inlay.Compilation.targets" Pack="true" PackagePath="build/"/>
+  </ItemGroup>
+</Project>

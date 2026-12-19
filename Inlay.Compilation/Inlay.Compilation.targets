@@ -1,0 +1,6 @@
+<Project>
+  <ItemGroup>
+    <Reference Include="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.dll" Private="true"/>
+    <Reference Include="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" Private="true"/>
+  </ItemGroup>
+</Project>

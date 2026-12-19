@@ -1,0 +1,25 @@
+<Project>
+  <ItemGroup Condition="'$(InlaySource)' == ''">
+    <Compile Remove="**/*.test.cs"/>
+  </ItemGroup>
+  <PropertyGroup Condition="'$(InlaySource)' != ''">
+    <DefineConstants>$(DefineConstants);TEST</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(InlaySource)' != ''">
+    <Compile Include="$(InlaySource)/**/*.cs" Exclude="$(InlaySource)/**/obj/**;$(InlaySource)/**/bin/**" Link="Source/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="InlayVerify" AfterTargets="Build" Condition="'$(VerifyOnBuild)' == 'true' and '$(InlaySource)' != '' and '$(DesignTimeBuild)' != 'true'">
+    <Exec Command="dotnet &quot;$(TargetPath)&quot; --progress off" ConsoleToMSBuild="true" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ConsoleOutput" ItemName="_InlayOutput"/>
+      <Output TaskParameter="ExitCode" PropertyName="_InlayExit"/>
+    </Exec>
+    <ItemGroup Condition="'$(_InlayExit)' != '0'">
+      <_InlayFrame Include="@(_InlayOutput)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(_InlayOutput.Identity)', '^\s*at .* in .+\.cs:\d+$'))">
+        <Source>$([System.Text.RegularExpressions.Regex]::Replace('%(_InlayOutput.Identity)', '^.* in (.+\.cs):\d+$', '$1'))</Source>
+        <Number>$([System.Text.RegularExpressions.Regex]::Replace('%(_InlayOutput.Identity)', '^.*:(\d+)$', '$1'))</Number>
+      </_InlayFrame>
+    </ItemGroup>
+    <Error Condition="'@(_InlayFrame)' != ''" ContinueOnError="ErrorAndContinue" File="%(_InlayFrame.Source)(%(_InlayFrame.Number))" Code="INLAY100" Text="%(_InlayFrame.Identity)" />
+    <Error Condition="'$(_InlayExit)' != '0' and '@(_InlayFrame)' == ''" Code="INLAY100" Text="Test runner exited with code $(_InlayExit)."/>
+  </Target>
+</Project>
