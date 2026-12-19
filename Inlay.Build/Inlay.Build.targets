@@ -10,7 +10,6 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(InlayProject)' != ''">
     <Compile Include="$(_InlayRoot)/**/*.cs" Exclude="$(_InlayRoot)/**/obj/**;$(_InlayRoot)/**/bin/**" Link="Source/%(RecursiveDir)%(Filename)%(Extension)"/>
-    <ProjectReference Include="$(InlayProject)" ReferenceOutputAssembly="false"/>
   </ItemGroup>
   <Target Name="InlayInspect" AfterTargets="CopyFilesToOutputDirectory" Condition="'$(InlayProject)' != '' and '$(DesignTimeBuild)' != 'true'">
     <MSBuild Projects="$(InlayProject)" Targets="GetTargetPath" Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework)">
