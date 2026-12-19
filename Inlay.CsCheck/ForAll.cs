@@ -25,7 +25,7 @@ public sealed class FromAttribute<T, TProvider> : FromAttribute where TProvider 
 }
 
 [AttributeUsage(AttributeTargets.Method)]
-public sealed class PropertyAttribute : Attribute, ITestRegisteredEventReceiver, IDataSourceAttribute
+public sealed class ForAllAttribute : Attribute, ITestRegisteredEventReceiver, IDataSourceAttribute
 {
     public int Iterations { get; set; } = 100;
     public string? Replay { get; set; }
@@ -57,7 +57,7 @@ public sealed class PropertyAttribute : Attribute, ITestRegisteredEventReceiver,
         throw new NotSupportedException($"Supply a generator for {p.Name} ({type})");
     }
 
-    sealed class Executor(TestDetails details, PropertyAttribute options) : ITestExecutor
+    sealed class Executor(TestDetails details, ForAllAttribute options) : ITestExecutor
     {
         public ValueTask ExecuteTest(TestContext context, Func<ValueTask> action)
         {

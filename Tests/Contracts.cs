@@ -43,7 +43,7 @@ public class Budget
 {
     int calls;
 
-    [Test, Inlay.Property(Iterations = 37)]
+    [Test, ForAll(Iterations = 37)]
     public void Bounded([From<int, Capacity>] int capacity)
     {
         if (capacity is < 1 or > 64) throw new Exception("Generator out of range");
