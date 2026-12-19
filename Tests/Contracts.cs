@@ -1,3 +1,4 @@
+using TUnit.Assertions.Extensions;
 using CsCheck;
 using Inlay;
 using System.Reflection;
@@ -44,7 +45,7 @@ public class Budget
     int calls;
 
     [Test, ForAll(Iterations = 37)]
-    public void Bounded([From<int, Capacity>] int capacity)
+    public void Bounded([From<Capacity>] int capacity)
     {
         if (capacity is < 1 or > 64) throw new Exception("Generator out of range");
         calls++;
@@ -54,5 +55,25 @@ public class Budget
     public void Count()
     {
         if (calls != 37) throw new Exception($"Expected 37 calls, got {calls}");
+    }
+}
+
+public class Properties
+{
+    [Test, ForAll]
+    public bool Predicate([From<Utf16>] string text) => text.Length >= 0;
+
+    [Test, ForAll]
+    public async Task<bool> AsyncPredicate((int?, Guid) input)
+    {
+        await Task.Yield();
+        return input.Item2.ToString().Length == 36;
+    }
+
+    [Test, ForAll]
+    public async Task Assertions(List<bool> values, DayOfWeek day)
+    {
+        await Task.Yield();
+        await TUnit.Assertions.Assert.That(Enum.IsDefined(day)).IsTrue();
     }
 }

@@ -1,28 +1,72 @@
 <Project>
-  <ItemGroup Condition="'$(InlaySource)' == ''">
+  <ItemGroup Condition="'$(InlayProject)' == ''">
     <Compile Remove="**/*.test.cs"/>
   </ItemGroup>
-  <PropertyGroup Condition="'$(InlaySource)' != ''">
+  <PropertyGroup Condition="'$(InlayProject)' != ''">
     <DefineConstants>$(DefineConstants);TEST</DefineConstants>
+    <_InlayRoot>$([System.IO.Path]::GetDirectoryName($([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(InlayProject)'))))</_InlayRoot>
+    <EnableTUnitSourceGeneration>false</EnableTUnitSourceGeneration>
+    <TUnitReflectionScanner>true</TUnitReflectionScanner>
   </PropertyGroup>
-  <ItemGroup Condition="'$(InlaySource)' != ''">
-    <Compile Include="$(InlaySource)/**/*.cs" Exclude="$(InlaySource)/**/obj/**;$(InlaySource)/**/bin/**" Link="Source/%(RecursiveDir)%(Filename)%(Extension)" />
+  <ItemGroup Condition="'$(InlayProject)' != ''">
+    <Compile Include="$(_InlayRoot)/**/*.cs" Exclude="$(_InlayRoot)/**/obj/**;$(_InlayRoot)/**/bin/**" Link="Source/%(RecursiveDir)%(Filename)%(Extension)"/>
+    <ProjectReference Include="$(InlayProject)" ReferenceOutputAssembly="false"/>
   </ItemGroup>
-  <Target Name="InlayVerify" AfterTargets="Build" Condition="'$(VerifyOnBuild)' == 'true' and '$(InlaySource)' != '' and '$(DesignTimeBuild)' != 'true'">
-    <Exec Command="dotnet &quot;$(TargetPath)&quot; --progress off" ConsoleToMSBuild="true" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
-      <Output TaskParameter="ConsoleOutput" ItemName="_InlayOutput"/>
+  <Target Name="InlayInspect" AfterTargets="CopyFilesToOutputDirectory" Condition="'$(InlayProject)' != '' and '$(DesignTimeBuild)' != 'true'">
+    <MSBuild Projects="$(InlayProject)" Targets="GetTargetPath" Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework)">
+      <Output TaskParameter="TargetOutputs" ItemName="_InlayAssembly"/>
+    </MSBuild>
+    <Copy SourceFiles="@(_InlayAssembly)" DestinationFolder="$(TargetDir)inspection" SkipUnchangedFiles="true"/>
+  </Target>
+  <UsingTask TaskName="InlayReadReport" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Report Required="true"/>
+      <ExitCode ParameterType="System.Int32" Required="true"/>
+    </ParameterGroup>
+    <Task>
+      <Reference Include="System.Xml.Linq"/>
+      <Using Namespace="System.Xml.Linq"/>
+      <Using Namespace="System.Text.RegularExpressions"/>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        try
+        {
+            var root = XDocument.Load(Report).Root;
+            var ns = root.Name.Namespace;
+            var results = root.Element(ns + "Results").Elements(ns + "UnitTestResult").ToArray();
+            var summary = root.Element(ns + "ResultSummary");
+            if (root.Name.LocalName != "TestRun" || results.Length == 0 || summary == null)
+                throw new InvalidOperationException("Incomplete TRX report");
+            int failures = 0;
+            foreach (var result in results.Where(r => (string)r.Attribute("outcome") == "Failed"))
+            {
+                failures++;
+                var error = result.Descendants(ns + "ErrorInfo").FirstOrDefault();
+                var message = (string)error?.Element(ns + "Message") ?? "Test failed";
+                var trace = (string)error?.Element(ns + "StackTrace") ?? "";
+                var frames = Regex.Matches(trace, @" in ([^\r\n]+?\.cs):(?:line )?(\d+)").Cast<Match>();
+                var frame = frames.FirstOrDefault(f => f.Groups[1].Value.EndsWith(".test.cs")) ?? frames.FirstOrDefault(f => System.IO.File.Exists(f.Groups[1].Value));
+                Log.LogError(null, "INLAY100", null, frame?.Groups[1].Value ?? Report,
+                    frame == null ? 0 : int.Parse(frame.Groups[2].Value), 0, 0, 0,
+                    "{0} {1}", (string)result.Attribute("testName"), message.Replace('\n', ' ').Replace('\r', ' '));
+            }
+            if (failures == 0 && (ExitCode != 0 || (string)summary.Attribute("outcome") != "Completed"))
+                throw new InvalidOperationException("Runner did not complete successfully");
+        }
+        catch (Exception ex)
+        {
+            Log.LogError(null, "INLAY101", null, Report, 0, 0, 0, 0, "Runner exit {0}. {1}", ExitCode, ex.Message);
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="InlayVerify" AfterTargets="Build" Condition="'$(VerifyOnBuild)' == 'true' and '$(InlayProject)' != '' and '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_InlayResults>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'inlay'))</_InlayResults>
+    </PropertyGroup>
+    <Delete Files="$(_InlayResults)/results.trx"/>
+    <Exec Command="dotnet &quot;$(TargetPath)&quot; --progress off --report-trx --results-directory &quot;$(_InlayResults)&quot; --report-trx-filename results.trx" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
       <Output TaskParameter="ExitCode" PropertyName="_InlayExit"/>
     </Exec>
-    <ItemGroup Condition="'$(_InlayExit)' != '0'">
-      <_InlayLine Include="@(_InlayOutput)">
-        <Plain>$([System.Text.RegularExpressions.Regex]::Replace('%(_InlayOutput.Identity)', '\x1B\[[0-9;:]*m', ''))</Plain>
-      </_InlayLine>
-      <_InlayFrame Include="@(_InlayLine)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(_InlayLine.Plain)', '^\s*at .* in .+\.cs:\d+$'))">
-        <Source>$([System.Text.RegularExpressions.Regex]::Replace('%(_InlayLine.Plain)', '^.* in (.+\.cs):\d+$', '$1'))</Source>
-        <Number>$([System.Text.RegularExpressions.Regex]::Replace('%(_InlayLine.Plain)', '^.*:(\d+)$', '$1'))</Number>
-      </_InlayFrame>
-    </ItemGroup>
-    <Error Condition="'@(_InlayFrame)' != ''" ContinueOnError="ErrorAndContinue" File="%(_InlayFrame.Source)(%(_InlayFrame.Number))" Code="INLAY100" Text="%(_InlayFrame.Plain)" />
-    <Error Condition="'$(_InlayExit)' != '0' and '@(_InlayFrame)' == ''" Code="INLAY100" Text="Test runner exited with code $(_InlayExit)."/>
+    <InlayReadReport Report="$(_InlayResults)/results.trx" ExitCode="$(_InlayExit)"/>
   </Target>
 </Project>
