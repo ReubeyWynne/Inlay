@@ -24,7 +24,7 @@ The sample adapts `Hyper/HtmlBuffer.cs` from ReubeyWynne/hyperwidgets, blob `841
 
 TUnit 1.95.7 generated a getter that attempted to box the enclosing buffer’s ReadOnlySpan<byte> property. Compilation failed with CS0029 and CS1662. The sample disables TUnit source generation and enables its reflection scanner. Production builds have neither dependency.
 
-Set VerifyOnBuild on the runner project to execute its whole test suite after building. The target emits INLAY100 for stack frames with source locations. It depends on the runner’s console format and falls back to an exit-code diagnostic. It skips design-time builds.
+Set VerifyOnBuild on the runner project to execute its whole test suite after building. The target strips ANSI colour codes before extracting source paths and line numbers for INLAY100. The runner retains its original console colours. It depends on the runner’s console format and falls back to an exit-code diagnostic. It skips design-time builds.
 
 The isolation test loads the output DLL, checks the complete list of types, checks declared method names and rejects non-System assembly references. This checks the sample’s metadata. It does not establish byte-for-byte equality with the original Hyper binary.
 

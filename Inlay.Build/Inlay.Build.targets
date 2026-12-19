@@ -14,12 +14,15 @@
       <Output TaskParameter="ExitCode" PropertyName="_InlayExit"/>
     </Exec>
     <ItemGroup Condition="'$(_InlayExit)' != '0'">
-      <_InlayFrame Include="@(_InlayOutput)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(_InlayOutput.Identity)', '^\s*at .* in .+\.cs:\d+$'))">
-        <Source>$([System.Text.RegularExpressions.Regex]::Replace('%(_InlayOutput.Identity)', '^.* in (.+\.cs):\d+$', '$1'))</Source>
-        <Number>$([System.Text.RegularExpressions.Regex]::Replace('%(_InlayOutput.Identity)', '^.*:(\d+)$', '$1'))</Number>
+      <_InlayLine Include="@(_InlayOutput)">
+        <Plain>$([System.Text.RegularExpressions.Regex]::Replace('%(_InlayOutput.Identity)', '\x1B\[[0-9;:]*m', ''))</Plain>
+      </_InlayLine>
+      <_InlayFrame Include="@(_InlayLine)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(_InlayLine.Plain)', '^\s*at .* in .+\.cs:\d+$'))">
+        <Source>$([System.Text.RegularExpressions.Regex]::Replace('%(_InlayLine.Plain)', '^.* in (.+\.cs):\d+$', '$1'))</Source>
+        <Number>$([System.Text.RegularExpressions.Regex]::Replace('%(_InlayLine.Plain)', '^.*:(\d+)$', '$1'))</Number>
       </_InlayFrame>
     </ItemGroup>
-    <Error Condition="'@(_InlayFrame)' != ''" ContinueOnError="ErrorAndContinue" File="%(_InlayFrame.Source)(%(_InlayFrame.Number))" Code="INLAY100" Text="%(_InlayFrame.Identity)" />
+    <Error Condition="'@(_InlayFrame)' != ''" ContinueOnError="ErrorAndContinue" File="%(_InlayFrame.Source)(%(_InlayFrame.Number))" Code="INLAY100" Text="%(_InlayFrame.Plain)" />
     <Error Condition="'$(_InlayExit)' != '0' and '@(_InlayFrame)' == ''" Code="INLAY100" Text="Test runner exited with code $(_InlayExit)."/>
   </Target>
 </Project>
