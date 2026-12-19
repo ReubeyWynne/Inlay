@@ -23,7 +23,6 @@
       <ExitCode ParameterType="System.Int32" Required="true"/>
     </ParameterGroup>
     <Task>
-      <Reference Include="System.Xml.Linq"/>
       <Using Namespace="System.Xml.Linq"/>
       <Using Namespace="System.Text.RegularExpressions"/>
       <Code Type="Fragment" Language="cs"><![CDATA[
