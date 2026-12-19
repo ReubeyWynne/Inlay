@@ -8,4 +8,14 @@
     <Version>0.1.0-preview.2</Version>
     <UseSharedCompilation>false</UseSharedCompilation>
   </PropertyGroup>
+  <PropertyGroup Condition="$(MSBuildProjectName.StartsWith('Inlay.'))">
+    <Authors>deydotci</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/ReubeyWynne/Inlay</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup Condition="$(MSBuildProjectName.StartsWith('Inlay.'))">
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
 </Project>

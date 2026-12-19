@@ -1,0 +1,78 @@
+name: Verify and publish Inlay
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Enter the exact package version to publish or leave blank to verify only
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: global.json
+      - run: bash build.sh
+      - run: bash negative.sh
+      - name: Check the version and package set
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          version=$(dotnet msbuild Inlay.Build/Inlay.Build.csproj -getProperty:Version)
+          if [[ -n "$REQUESTED" && "$REQUESTED" != "$version" ]]; then
+            echo "::error::The project version is $version. Check the requested version."
+            exit 1
+          fi
+          files=(packages/*.nupkg)
+          test "${#files[@]}" -eq 4
+          for name in Build Static Compilation CsCheck; do
+            test -s "packages/Inlay.$name.$version.nupkg"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: inlay-packages
+          path: packages/Inlay.*.nupkg
+          if-no-files-found: error
+
+  publish:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: Nuget
+    concurrency: inlay-nuget
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '11.0.101'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: inlay-packages
+          path: packages
+      - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
+        id: login
+        with:
+          user: deydotci
+      - name: Push the verified packages
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          for package in packages/Inlay.*.nupkg; do
+            dotnet nuget push "$package" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
+          done

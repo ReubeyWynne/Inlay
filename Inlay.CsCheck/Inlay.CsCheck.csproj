@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Run CsCheck properties in TUnit with typed generators and seed replay.</Description>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="TUnit.Core" Version="1.95.7" />
     <PackageReference Include="CsCheck" Version="5.0.2" />

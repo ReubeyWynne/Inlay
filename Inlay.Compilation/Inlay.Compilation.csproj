@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Test C# compiler diagnostics and inferred types from consumer code.</Description>
+  </PropertyGroup>
   <Import Project="Inlay.Compilation.targets"/>
   <ItemGroup>
     <None Update="Inlay.Compilation.targets" Pack="true" PackagePath="build/"/>

@@ -26,3 +26,9 @@ TUnit 1.95.7 generated a getter that attempted to box the enclosing buffer’s R
 Set VerifyOnBuild on the runner project to execute its whole test suite after building. The target emits INLAY100 for stack frames with source locations. It depends on the runner’s console format and falls back to an exit-code diagnostic. It skips design-time builds.
 
 The isolation test loads the output DLL, checks the complete list of types, checks declared method names and rejects non-System assembly references. This checks the sample’s metadata. It does not establish byte-for-byte equality with the original Hyper binary.
+
+## Maintainers can publish the four verified packages from main.
+
+Set the version in `Directory.Build.props` before releasing. Open [the publishing workflow](https://github.com/ReubeyWynne/Inlay/actions/workflows/publish.yml), choose **Run workflow** on `main` and enter that exact version. Leave the version blank to run verification alone.
+
+The build job runs both verification scripts. The publish job downloads the tested packages and authenticates as `deydotci` through NuGet trusted publishing in the `Nuget` environment. Only a manual run with a matching version can publish. A retry skips package versions that NuGet already contains.

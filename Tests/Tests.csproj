@@ -8,12 +8,12 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="TUnit" Version="1.95.7"/>
-    <PackageReference Include="Inlay.Compilation" Version="0.1.0-preview.2"/>
+    <PackageReference Include="Inlay.Compilation" Version="$(Version)"/>
     <ProjectReference Include="../Buffer/Buffer.csproj" ReferenceOutputAssembly="false"/>
     <None Include="../Buffer/bin/$(Configuration)/$(TargetFramework)/Buffer.dll" Link="inspection/Buffer.dll" CopyToOutputDirectory="PreserveNewest"/>
-    <PackageReference Include="Inlay.CsCheck" Version="0.1.0-preview.2" />
-    <PackageReference Include="Inlay.Build" Version="0.1.0-preview.2" PrivateAssets="all"/>
-    <PackageReference Include="Inlay.Static" Version="0.1.0-preview.2" PrivateAssets="all"/>
+    <PackageReference Include="Inlay.CsCheck" Version="$(Version)" />
+    <PackageReference Include="Inlay.Build" Version="$(Version)" PrivateAssets="all"/>
+    <PackageReference Include="Inlay.Static" Version="$(Version)" PrivateAssets="all"/>
     <Using Include="TUnit.Core"/>
   </ItemGroup>
 </Project>
