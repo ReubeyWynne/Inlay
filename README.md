@@ -11,17 +11,16 @@ Put `Slug.test.cs` beside `Slug.cs` and call an internal method directly. You ca
 
 ```csharp
 using TUnit.Core;
+using TUnit.Assertions;
+using TUnit.Assertions.Extensions;
 
 namespace Catalog;
 
 public class SlugTests
 {
     [Test]
-    public void CollapsesRepeatedSpaces()
-    {
-        if (Slug.Create("  Dark   Blue  ") != "dark-blue")
-            throw new InvalidOperationException("Expected a single hyphen between words.");
-    }
+    public async Task CollapsesRepeatedSpaces() =>
+        await Assert.That(Slug.Create("  Dark   Blue  ")).IsEqualTo("dark-blue");
 }
 ```
 
@@ -103,11 +102,10 @@ Run `dotnet add Catalog.Tests package Inlay.CsCheck --prerelease`. Add `using In
 
 ```csharp
 [Test, ForAll(Iterations = 500)]
-public void NormalisingTwicePreservesTheSlug(string input)
+public async Task NormalisingTwicePreservesTheSlug(string input)
 {
     var slug = Slug.Create(input);
-    if (Slug.Create(slug) != slug)
-        throw new InvalidOperationException("Normalising an existing slug changed it.");
+    await Assert.That(Slug.Create(slug)).IsEqualTo(slug);
 }
 ```
 
