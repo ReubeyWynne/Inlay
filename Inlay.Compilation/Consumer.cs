@@ -19,6 +19,18 @@ public sealed class Consumer(string imports = "", params string[] references)
     readonly CSharpCompilation baseline = Framework.Value.AddReferences(
         references.Select(path => MetadataReference.CreateFromFile(path)));
 
+    public Consumer WithAspNetCore()
+    {
+        var paths = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? "")
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        var http = paths.FirstOrDefault(path => Path.GetFileName(path) == "Microsoft.AspNetCore.Http.Abstractions.dll")
+            ?? throw new InvalidOperationException("Add Microsoft.AspNetCore.App to the runner.");
+        var directory = Path.GetDirectoryName(http)!;
+        var framework = paths.Where(path => Path.GetDirectoryName(path) == directory &&
+            Path.GetFileName(path).StartsWith("Microsoft.", StringComparison.Ordinal));
+        return new Consumer(imports, references.Concat(framework).Distinct().ToArray());
+    }
+
     (SyntaxTree Tree, CSharpCompilation Compilation) Check(string body, params string[] expected)
     {
         var tree = CSharpSyntaxTree.ParseText($"{imports}\nclass Probe {{ void Run() {{\n{body}\n}} }}");

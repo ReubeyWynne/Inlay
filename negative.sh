@@ -26,19 +26,45 @@ reject Buffer INLAY003
 rm Buffer/Fault.cs
 sed -i '/CopyTo(larger);/a\        if (length > 0) larger[length - 1] ^= 1;' Buffer/HtmlBuffer.cs
 sed -i 's/Iterations = 500/Replay = "82_GSendfAq2"/' Buffer/HtmlBuffer.test.cs
+reject Tests INLAY100
+grep -Eq 'HtmlBuffer[.]test[.]cs[(][0-9]+.*INLAY100' build.log || { cat build.log; exit 1; }
+grep 'INLAY100' build.log | grep -F '82_GSendfAq2' || { cat build.log; exit 1; }
+
+cat > Tests/Failures.cs <<'CS'
+public class Failures
+{
+    [Test, Inlay.ForAll(Iterations = 1)]
+    public bool BrokenPredicate(int n) => false;
+
+    [Test, Inlay.ForAll(Iterations = 1)]
+    public async Task<bool> BrokenAsyncPredicate(int n)
+    {
+        await Task.Yield();
+        return false;
+    }
+
+    [Test, Inlay.ForAll(Iterations = 1)]
+    public async Task BrokenAssertion(int n)
+    {
+        await Task.Yield();
+        throw new InvalidOperationException("assertion after await");
+    }
+}
+CS
+reject Tests INLAY100
+for name in BrokenPredicate BrokenAsyncPredicate BrokenAssertion; do
+    grep 'INLAY100' build.log | grep -F "$name" || { cat build.log; exit 1; }
+done
+grep 'INLAY100' build.log | grep -F 'assertion after await'
 cat > Tests/Directory.Build.targets <<'XML'
 <Project>
-  <Target Name="IncludeFrameExamples" BeforeTargets="InlayVerify">
-    <ItemGroup>
-      <_InlayOutput Include="%1B[90m    at Example.Test() in /tmp/with spaces/Colour.cs:42%1B[m" />
-      <_InlayOutput Include="    at Example.Test() in /tmp/Plain.cs:17" />
-    </ItemGroup>
+  <Target Name="CheckReport">
+    <InlayReadReport Report="$(MSBuildProjectDirectory)/bad.trx" ExitCode="0"/>
   </Target>
 </Project>
 XML
-reject Tests INLAY100
-for location in 'with spaces/Colour.cs(42)' 'Plain.cs(17)'; do
-    grep -F "$location" build.log | grep -qF INLAY100 || { cat build.log; exit 1; }
+for mode in missing malformed; do
+    if [[ "$mode" == malformed ]]; then echo '<broken' > Tests/bad.trx; fi
+    if dotnet msbuild Tests/Tests.csproj -t:CheckReport > report.log 2>&1; then exit 1; fi
+    grep -F INLAY101 report.log || { cat report.log; exit 1; }
 done
-grep -Eq 'HtmlBuffer[.]test[.]cs[(][0-9]+[)].*INLAY100' build.log || { cat build.log; exit 1; }
-grep -F '[[75, 96, 59, 232, 213, 112, 78, 226, 135, 145], [84, 238, 159, 189, 212, 210, 240]]' build.log

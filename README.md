@@ -11,17 +11,16 @@ Put `Slug.test.cs` beside `Slug.cs` and call an internal method directly. You ca
 
 ```csharp
 using TUnit.Core;
+using TUnit.Assertions;
+using TUnit.Assertions.Extensions;
 
 namespace Catalog;
 
 public class SlugTests
 {
     [Test]
-    public void CollapsesRepeatedSpaces()
-    {
-        if (Slug.Create("  Dark   Blue  ") != "dark-blue")
-            throw new InvalidOperationException("Expected a single hyphen between words.");
-    }
+    public async Task CollapsesRepeatedSpaces() =>
+        await Assert.That(Slug.Create("  Dark   Blue  ")).IsEqualTo("dark-blue");
 }
 ```
 
@@ -58,10 +57,13 @@ Add this property group inside `Catalog.Tests/Catalog.Tests.csproj`. Keep the ge
 <PropertyGroup>
   <OutputType>Exe</OutputType>
   <IsPackable>false</IsPackable>
-  <InlaySource>../Catalog</InlaySource>
+  <InlayProject>../Catalog/Catalog.csproj</InlayProject>
   <EnableTUnitSourceGeneration>false</EnableTUnitSourceGeneration>
   <TUnitReflectionScanner>true</TUnitReflectionScanner>
 </PropertyGroup>
+<ItemGroup>
+  <ProjectReference Include="$(InlayProject)" ReferenceOutputAssembly="false" />
+</ItemGroup>
 ```
 
 Save the following code as `Catalog/Slug.cs` and the test above as `Catalog/Slug.test.cs`. You can delete both generated `Class1.cs` files.
@@ -88,7 +90,7 @@ The second command runs the whole suite after compilation. A failing test fails 
 
 ### The runner compiles its own copy of your source.
 
-`InlaySource` includes C# files recursively, skips `bin` and `obj`, and defines `TEST`. The runner needs its own references, compiler settings, generators and exclusions. A normal project reference to the library can introduce duplicate types.
+Inlay includes C# files recursively from the directory of `InlayProject`, skips `bin` and `obj`, and defines `TEST`. The runner needs its own references, compiler settings, generators and exclusions. A normal project reference to the library can introduce duplicate types.
 
 Use `#if TEST` for an inline fixture that needs private access. Select the runner project in your editor to activate that code. The [buffer example](https://github.com/ReubeyWynne/Inlay/blob/main/Buffer/HtmlBuffer.cs) also uses `partial` to share private access with a nested fixture in another file.
 
@@ -100,21 +102,26 @@ Run `dotnet add Catalog.Tests package Inlay.CsCheck --prerelease`. Add `using In
 
 ```csharp
 [Test, ForAll(Iterations = 500)]
-public void NormalisingTwicePreservesTheSlug(string input)
+public async Task NormalisingTwicePreservesTheSlug(string input)
 {
     var slug = Slug.Create(input);
-    if (Slug.Create(slug) != slug)
-        throw new InvalidOperationException("Normalising an existing slug changed it.");
+    await Assert.That(Slug.Create(slug)).IsEqualTo(slug);
 }
 ```
 
-Each property runs as one TUnit test. CsCheck generates inputs on one worker and reuses the fixture between iterations. Use a synchronous public instance method that returns `void`.
+Each property runs as one TUnit test. CsCheck generates inputs on one worker and reuses the fixture between iterations. Use a public instance method returning `bool`, `void`, `Task` or `Task<bool>`. A false result fails the property. Await TUnit assertions inside async methods.
 
-Built-in generators cover `string`, `int`, `byte` and `byte[]`. For a constrained input, implement `IGenerator<T>` and select it with `[From<T, TProvider>]`. The [capacity example](https://github.com/ReubeyWynne/Inlay/blob/main/Tests/Contracts.cs) generates integers from 1 to 64.
+Inlay resolves explicit providers first, then types implementing `IGenerator<T>` for themselves, then built-ins. Use `[From<Capacity>] int capacity` to select a provider. Built-ins cover numeric primitives, Boolean values, characters, strings, GUIDs, enums, nullable value types, arrays, lists and value tuples. Use `[From<Utf16>]` for arbitrary UTF-16 code units, `[From<Ascii>]` for ASCII including controls or `[From<AlphaNumeric>]` for letters and digits.
+
+```csharp
+[Test, ForAll]
+public bool NormalisationIsIdempotent([From<Utf16>] string input) =>
+    Slug.Create(Slug.Create(input)) == Slug.Create(input);
+```
 
 To reproduce a failure, replace `Iterations = 500` with `Replay = "…"` using the seed from CsCheck. Replay runs one iteration. TUnit can display placeholder arguments during discovery. Use the generated inputs in the failure report.
 
-When upgrading from preview.2, replace `Inlay.Property` with `ForAll`. TUnit uses `Property` for test metadata.
+Preview.5 replaces `InlaySource` with a project path in `InlayProject`. Keep the explicit project reference for clean restores. Replace `[From<T, Provider>]` with `[From<Provider>]`. Replay with the same package versions and generators.
 
 ## Check constants during compilation with Inlay.Static.
 
@@ -134,19 +141,12 @@ The C# compiler requires a constant attribute argument. Changing the multiplier 
 | --- | --- |
 | `INLAY001` | A static assertion evaluates to false. |
 | `INLAY003` | A direct assignment, increment or decrement inside `Debug.Assert` disappears when the compiler omits the call. The analyser does not inspect called methods. |
-| `INLAY100` | A test failed during `VerifyOnBuild`. Inlay.Build reports source locations when it recognises stack frames and falls back to the exit code. |
+| `INLAY100` | A test failed. Inlay reads the message and source location from the TRX report. |
+| `INLAY101` | The runner failed or its TRX report was missing or invalid. |
 
 ## Test the public API against the production DLL.
 
-Install `Inlay.Compilation` in the runner. To check what external callers can access, build the library first and copy its DLL into the runner output. Add this item group to `Catalog.Tests.csproj`.
-
-```xml
-<ItemGroup>
-  <ProjectReference Include="../Catalog/Catalog.csproj" ReferenceOutputAssembly="false" />
-  <None Include="../Catalog/bin/$(Configuration)/$(TargetFramework)/Catalog.dll"
-        Link="inspection/Catalog.dll" CopyToOutputDirectory="PreserveNewest" />
-</ItemGroup>
-```
+Install `Inlay.Compilation` in the runner. The build copies the production DLL into the runner's `inspection` directory. Call `consumer.WithAspNetCore()` in a runner referencing Microsoft.AspNetCore.App to include ASP.NET Core. Use `ProductionAssembly.Load(dll).ExcludesFixturesFrom(typeof(SlugTests).Assembly).ExcludesReferences("Inlay", "TUnit", "CsCheck")` to check isolation.
 
 The fixture can call `Slug.Create` because the runner compiles the source. An external caller should receive `CS0122` because `Slug` is internal. Add this method to `SlugTests` with `using Inlay;` in scope.
 
@@ -177,7 +177,7 @@ The first script clears the local cache entries for the four package versions, p
 
 Open `Inlay.slnx` after the first build. To rerun the sample without rebuilding, run `dotnet test --project Tests -c Release --no-build`.
 
-The sample adapts [Hyper’s HtmlBuffer](https://github.com/ReubeyWynne/hyperwidgets/blob/main/Hyper/HtmlBuffer.cs) from blob `841bd7dae09c53f2553ff6b966a4064db197436e`. Its isolation test checks production types, declared methods and assembly references.
+The sample adapts [Hyper’s HtmlBuffer](https://github.com/ReubeyWynne/hyperwidgets/blob/main/Hyper/HtmlBuffer.cs) from blob `841bd7dae09c53f2553ff6b966a4064db197436e`. Import shared resources from a common `.props` file using `$(MSBuildThisFileDirectory)` to anchor paths in both projects. Its isolation test checks production types, declared methods and assembly references.
 
 ## Increasing the version on main publishes all four packages and a GitHub Release.
 
