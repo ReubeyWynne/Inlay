@@ -17,19 +17,40 @@ permissions:
 
 jobs:
   verify:
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
           global-json-file: global.json
       - run: bash build.sh
       - run: bash negative.sh
-      - name: Check the version and package set
+      - name: Compare package versions
+        id: compare
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.deleted)
+        shell: pwsh
         env:
+          BEFORE: ${{ github.event.before || github.event.pull_request.base.sha }}
+        run: |
+          $sdk = Join-Path $env:DOTNET_ROOT "sdk/$(dotnet --version)"
+          Add-Type -Path "$sdk/NuGet.Versioning.dll"
+          $previous = [xml](git show "$($env:BEFORE):Directory.Build.props" | Out-String)
+          $before = [NuGet.Versioning.NuGetVersion]::Parse($previous.SelectSingleNode('/Project/PropertyGroup/Version').InnerText)
+          $current = [NuGet.Versioning.NuGetVersion]::Parse((dotnet msbuild Inlay.Build/Inlay.Build.csproj -getProperty:Version))
+          Write-Host "Comparing $before with $current"
+          if ($current.CompareTo($before) -gt 0) {
+            'bumped=true' >> $env:GITHUB_OUTPUT
+          }
+      - name: Check the version and package set
+        id: version
+        env:
+          BUMPED: ${{ steps.compare.outputs.bumped }}
           REQUESTED: ${{ inputs.version }}
         run: |
           version=$(dotnet msbuild Inlay.Build/Inlay.Build.csproj -getProperty:Version)
@@ -45,6 +66,18 @@ jobs:
           for name in Build Static Compilation CsCheck; do
             test -s "packages/Inlay.$name.$version.nupkg"
           done
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            tag=$GITHUB_REF_NAME
+          elif [[ "$GITHUB_REF" == refs/heads/main && ( "$BUMPED" == true || -n "$REQUESTED" ) ]]; then
+            tag="v$version"
+          else
+            exit 0
+          fi
+          if git show-ref --verify --quiet "refs/tags/$tag" && [[ "$(git rev-list -n1 "refs/tags/$tag")" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $tag already points to a different commit."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: inlay-packages
@@ -54,12 +87,11 @@ jobs:
   publish:
     needs: verify
     if: >-
-      (github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.version != '')
+      needs.verify.outputs.tag != '' && github.event_name != 'pull_request' && !github.event.deleted
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: Nuget
-    concurrency: inlay-nuget
+    concurrency: inlay-nuget-${{ needs.verify.outputs.tag }}
     permissions:
       contents: read
       id-token: write
@@ -82,3 +114,26 @@ jobs:
           for package in packages/Inlay.*.nupkg; do
             dotnet nuget push "$package" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
           done
+
+  release:
+    needs: [verify, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Create the release for the verified commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists."
+            exit 0
+          fi
+          options=(--target "$GITHUB_SHA" --generate-notes)
+          if [[ "$TAG" == *-* ]]; then
+            options+=(--prerelease)
+          fi
+          gh release create "$TAG" "${options[@]}"
