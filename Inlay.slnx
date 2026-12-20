@@ -5,4 +5,5 @@
   <Project Path="Inlay.Static/Inlay.Static.csproj" />
   <Project Path="Tests/Tests.csproj" />
   <Project Path="Inlay.CsCheck/Inlay.CsCheck.csproj" />
+  <Project Path="Inlay.Cli/Inlay.Cli.csproj" />
 </Solution>
