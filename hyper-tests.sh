@@ -20,6 +20,14 @@ python3 - <<'PY'
 from pathlib import Path
 import json, os, subprocess, xml.etree.ElementTree as ET
 version = os.environ['VERSION']
+route = Path("Hyper/RouteClient.test.cs")
+snapshot = Path("Hyper.Generators/GeneratorSnapshot.test.cs")
+prefix, tests = route.read_text().split('/// <summary>A hand-written', 1)
+declaration, tests = tests.split('/// <summary><see cref="Send', 1)
+main, repo = snapshot.read_text().split('internal static class Repo', 1)
+Path('Hyper.Tests/SharedFixtures.cs').write_text('namespace Hyper.Tests;\n\n/// <summary>A hand-written'+declaration+'internal static class Repo'+repo)
+route.write_text(prefix+'/// <summary><see cref="Send'+tests)
+snapshot.write_text(main)
 manifest = Path('.config/dotnet-tools.json')
 data = json.loads(manifest.read_text())
 data['tools']['inlay.cli']['version'] = version
