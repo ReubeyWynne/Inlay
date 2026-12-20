@@ -90,7 +90,7 @@ Inspection and planning can generate projects and restore packages. A dry run pr
 
 ### Repeat focused runs with the development CLI
 
-Run `dotnet inlay test` or `dotnet inlay verify` to create a semantic index under `obj/inlay/index`. To index one owner, run `dotnet inlay test --project Catalog`. The first run scans the built projects with Roslyn. Subsequent unchanged builds reuse the index.
+Run `dotnet inlay test` or `dotnet inlay verify` to create a semantic index under `obj/inlay/index`. To index one owner, run `dotnet inlay test --project Catalog`. The C# compiler runs Inlay’s analyser in each generated verification project. The analyser records the checks and their subjects in that runner’s intermediate directory. MSBuild regenerates the file when the runner needs compiling or the file is missing. The CLI combines those files after a successful build. Production projects do not load the indexing analyser.
 
 ```sh
 dotnet inlay test --project Catalog

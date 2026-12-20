@@ -14,19 +14,39 @@ internal sealed class DiscoverySymbols
     {
         var files = owner.Production.ToHashSet();
         bool Production(ISymbol symbol) => symbol.DeclaringSyntaxReferences.Any(r => files.Contains(r.SyntaxTree.FilePath));
-        foreach (var type in compilation.GetSymbolsWithName(_ => true, SymbolFilter.Type).OfType<INamedTypeSymbol>().Where(Production))
+        RegisterTypes(owner.Path, compilation.Assembly.Name,
+            compilation.GetSymbolsWithName(_ => true, SymbolFilter.Type).OfType<INamedTypeSymbol>(), Production);
+    }
+
+    public void AddReference(string project, IAssemblySymbol assembly)
+    {
+        RegisterTypes(project, assembly.Name, Types(assembly.GlobalNamespace), s => s.CanBeReferencedByName || s is INamedTypeSymbol { IsExtension: true });
+
+        static IEnumerable<INamedTypeSymbol> Types(INamespaceOrTypeSymbol parent)
+        {
+            foreach (var child in parent.GetMembers().OfType<INamespaceOrTypeSymbol>())
+            {
+                if (child is INamedTypeSymbol type) yield return type;
+                foreach (var nested in Types(child)) yield return nested;
+            }
+        }
+    }
+
+    void RegisterTypes(string project, string assembly, IEnumerable<INamedTypeSymbol> types, Func<ISymbol, bool> include)
+    {
+        foreach (var type in types.Where(t => include(t)))
         {
             var name = type.ToDisplayString(Qualified);
             void Register(ISymbol symbol, string label)
             {
                 if (symbol.GetDocumentationCommentId() is not { } id) return;
-                var target = new Subject(owner.Path, type.GetDocumentationCommentId()!, label, id);
-                symbols[(compilation.Assembly.Name, id)] = target;
+                var target = new Subject(project, type.GetDocumentationCommentId()!, label, id);
+                symbols[(assembly, id)] = target;
                 targets.Add(target);
             }
             Register(type, name);
             foreach (var member in type.GetMembers())
-                if (member is not INamedTypeSymbol && !member.IsImplicitlyDeclared && Production(member))
+                if (member is not INamedTypeSymbol && !member.IsImplicitlyDeclared && include(member))
                     Register(member, name + "." + member.Name);
         }
     }

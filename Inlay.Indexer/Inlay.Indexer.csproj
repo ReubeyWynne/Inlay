@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis*.dll" Private="false" />
+    <InternalsVisibleTo Include="Inlay.Cli" />
+    <InternalsVisibleTo Include="Inlay.Cli.Tests" />
+  </ItemGroup>
+</Project>

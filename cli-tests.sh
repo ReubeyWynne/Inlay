@@ -100,7 +100,16 @@ dotnet inlay test Slug.Id --dry-run --json > plan.json
 if grep -q Other.Tests plan.json; then exit 1; fi
 dotnet inlay generate
 dotnet inlay test
+assembly_index=obj/inlay/Other.Tests/obj/Release.inlay-checks
+source_index=obj/inlay/Other.Tests.Inlay/obj/Release.inlay-checks
+test -s "$assembly_index"
+test -s "$source_index"
+touch -r "$source_index" source-time
+rm "$assembly_index"
 dotnet inlay verify
+test -s "$assembly_index"
+if [[ "$source_index" -nt source-time ]]; then echo "Unchanged source runner was reindexed"; exit 1; fi
+dotnet inlay inspect Counter.Value --project Other --json > live.json
 dotnet inlay test Counter.Value --no-build --dry-run --json > plan.json
 grep -F 'First/ReadsValue' plan.json
 grep -F 'Other.Explicit.ViaHelper' plan.json

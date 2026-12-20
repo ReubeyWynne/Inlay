@@ -91,7 +91,7 @@ internal static class WorkspaceLoader
     {
         Dictionary<string, string> globals = new() { ["Configuration"] = configuration };
         string[] propertyNames = [
-            "TargetFramework", "TargetFrameworks", "InlayProject", "InlayBuildImported",
+            "AssemblyName", "TargetFramework", "TargetFrameworks", "InlayProject", "InlayBuildImported",
             "InlayTestFramework", "InlaySourceTestFramework", "InlayTUnitVersion",
             "InlayXunitVersion", "InlayNUnitVersion", "InlayNUnitAdapterVersion"
         ];

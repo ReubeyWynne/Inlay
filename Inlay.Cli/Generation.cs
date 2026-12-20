@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Xml.Linq;
 
 namespace Inlay.Cli;
@@ -28,12 +29,19 @@ internal static class Generation
         if (collision != null)
             throw new InvalidOperationException($"Duplicate runner {collision.Key} for {string.Join(", ", collision.Select(r => r.Owner.Path))}.");
 
-        Ensure(VerifiesSource, Path.Combine(output, "Verifies.g.cs"), write);
-        foreach (var runner in runners)
-            Ensure(Project(runner).ToString(), runner.Path, write);
-
         var projects = workspace.Projects.Concat(runners.Select(r => r.Path));
         Ensure(Solution(output, projects), Path.Combine(output, "Verification.slnx"), write);
+        Ensure(VerifiesSource, Path.Combine(output, "Verifies.g.cs"), write);
+        var assemblies = workspace.Owners.ToDictionary(o => o.Get("AssemblyName", o.Name), o => o.Path);
+        foreach (var runner in runners)
+        {
+            var owner = runner.Owner with { Companions = [], Items = [], Properties = [],
+                Production = runner.Mode == Mode.Source ? runner.Owner.Production : [] };
+            var input = new IndexInput(runner with { Owner = owner }, assemblies);
+            Ensure(JsonSerializer.Serialize(input), Path.Combine(Path.GetDirectoryName(runner.Path)!, "inlay.runner.json"), write);
+            Ensure(Project(runner).ToString(), runner.Path, write);
+        }
+
         return runners;
     }
 
@@ -129,6 +137,14 @@ internal static class Generation
             foreach (var dependency in owner.Get("TestPackageReference").Where(InScope))
                 items.Add(Package(dependency["Identity"], dependency["Version"]));
         }
+        props.Add(new XElement("InlayIndexPath", "$(MSBuildProjectDirectory)/obj/$(Configuration).inlay-checks"));
+        items.Add(Include("CompilerVisibleProperty", "InlayIndexPath"));
+        var indexing = new XElement("ItemGroup", new XAttribute("Condition", "'$(DesignTimeBuild)' != 'true'"),
+            Include("Analyzer", typeof(IndexAnalyzer).Assembly.Location),
+            Include("AdditionalFiles", "inlay.runner.json"),
+            Include("CustomAdditionalCompileOutputs", "$(InlayIndexPath)"),
+            Include("FileWrites", "$(InlayIndexPath)"));
+        project.Add(indexing);
         project.Add(new XElement("Target", new XAttribute("Name", "InlayIndexInputs"),
             new XAttribute("AfterTargets", "Build"), new XAttribute("Condition", "'$(DesignTimeBuild)' != 'true'"),
             new XElement("WriteLinesToFile",

@@ -49,15 +49,13 @@ internal sealed record BuildIndex(string Fingerprint, string[] Inputs, Runner[] 
         var path = FileName(command, scope);
         var inputs = InputsFor(workspace, runners).Distinct().Order(StringComparer.Ordinal).ToArray();
         if (Load(command, scope) is { } previous && inputs.SequenceEqual(previous.Inputs)) return;
-        var before = Stamp(command, path, inputs);
-        var index = Discovery.Scan(workspace, runners, built: true);
-        if (before != Stamp(command, path, inputs))
-            throw new InvalidOperationException("Inputs changed during discovery. Rebuild before using --no-build.");
+        var fingerprint = Stamp(command, path, inputs);
+        var index = CheckIndex.Combine(runners.Select(r => ReadChecks(workspace, r)));
         var compact = runners.Select(r => r with
         {
             Owner = r.Owner with { Production = [], Companions = [], Properties = [], Items = [] }, Files = []
         }).ToArray();
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(new BuildIndex(before, inputs, compact, index));
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new BuildIndex(fingerprint, inputs, compact, index));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp = path + "." + Guid.NewGuid().ToString("N");
         try
@@ -71,6 +69,12 @@ internal sealed record BuildIndex(string Fingerprint, string[] Inputs, Runner[] 
         }
         finally { File.Delete(temp); }
     }
+
+    static string CheckFile(Workspace workspace, Runner runner) =>
+        Path.Combine(Path.GetDirectoryName(runner.Path)!, "obj", workspace.Configuration + ".inlay-checks");
+
+    static IndexData ReadChecks(Workspace workspace, Runner runner) =>
+        JsonSerializer.Deserialize<IndexData>(File.ReadAllBytes(CheckFile(workspace, runner)))!;
 
     static IEnumerable<string> InputsFor(Workspace workspace, Runner[] runners)
     {
@@ -86,6 +90,7 @@ internal sealed record BuildIndex(string Fingerprint, string[] Inputs, Runner[] 
         foreach (var runner in runners)
         {
             yield return runner.Path;
+            yield return CheckFile(workspace, runner);
             var list = Path.Combine(Path.GetDirectoryName(runner.Path)!, "obj", workspace.Configuration + ".inlay-inputs");
             yield return list;
             foreach (var file in File.ReadLines(list)) yield return file;

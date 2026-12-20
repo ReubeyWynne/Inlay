@@ -1,11 +1,24 @@
 namespace Inlay.Cli;
 
-internal sealed record Subject(string Project, string Type, string Name, string Id);
-
-internal sealed record IndexedCheck(string Runner, string Type, string Method, string File, int Line, string Kind, int[] Subjects);
-
 internal sealed record CheckIndex(Subject[] Subjects, IndexedCheck[] Checks)
 {
+    public static CheckIndex Combine(IEnumerable<IndexData> indexes)
+    {
+        var subjects = new Dictionary<Subject, int>();
+        var checks = new List<IndexedCheck>();
+        foreach (var index in indexes)
+        {
+            var ids = new int[index.Subjects.Length];
+            foreach (var (i, subject) in index.Subjects.Index())
+            {
+                subjects.TryAdd(subject, subjects.Count);
+                ids[i] = subjects[subject];
+            }
+            checks.AddRange(index.Checks.Select(c => c with { Subjects = c.Subjects.Select(i => ids[i]).ToArray() }));
+        }
+        return new(subjects.OrderBy(pair => pair.Value).Select(pair => pair.Key).ToArray(), [.. checks]);
+    }
+
     public Check[] Select(Runner[] runners, string? subject)
     {
         var byPath = runners.ToDictionary(r => r.Path);
