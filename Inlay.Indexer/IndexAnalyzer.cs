@@ -11,7 +11,7 @@ internal sealed record IndexInput(Runner Runner, Dictionary<string, string> Proj
 public sealed class IndexAnalyzer : DiagnosticAnalyzer
 {
     static readonly DiagnosticDescriptor Failure = new("INLAY210", "Cannot index checks", "{0}",
-        "Inlay", DiagnosticSeverity.Error, isEnabledByDefault: true);
+        "Inlay", DiagnosticSeverity.Error, isEnabledByDefault: true, customTags: [WellKnownDiagnosticTags.NotConfigurable]);
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Failure];
 
@@ -25,10 +25,11 @@ public sealed class IndexAnalyzer : DiagnosticAnalyzer
     static void Index(CompilationAnalysisContext context)
     {
         var options = context.Options;
-        if (!options.AnalyzerConfigOptionsProvider.GlobalOptions.TryGetValue("build_property.InlayIndexPath", out var path)
-            || string.IsNullOrEmpty(path)) return;
         try
         {
+            if (!options.AnalyzerConfigOptionsProvider.GlobalOptions.TryGetValue("build_property.InlayIndexPath", out var path)
+                || string.IsNullOrWhiteSpace(path))
+                throw new InvalidOperationException("The compiler did not receive InlayIndexPath.");
             var file = options.AdditionalFiles.Single(f => Path.GetFileName(f.Path) == "inlay.runner.json");
             var input = JsonSerializer.Deserialize<IndexInput>(file.GetText(context.CancellationToken)!.ToString())!;
             var runner = input.Runner;

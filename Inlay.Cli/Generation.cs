@@ -145,6 +145,16 @@ internal static class Generation
             Include("CustomAdditionalCompileOutputs", "$(InlayIndexPath)"),
             Include("FileWrites", "$(InlayIndexPath)"));
         project.Add(indexing);
+        project.Add(XElement.Parse("""
+            <Target Name="InlayCheckIndex" AfterTargets="CoreCompile" Condition="'$(DesignTimeBuild)' != 'true'">
+              <ItemGroup>
+                <_InlayIndexer Include="@(Analyzer)" Condition="'%(Analyzer.Filename)' == 'Inlay.Indexer'" />
+              </ItemGroup>
+              <Error Code="INLAY211"
+                     Condition="'$(_SkipAnalyzers)' == 'true' or '@(_InlayIndexer)' == '' or !Exists('$(InlayIndexPath)')"
+                     Text="Inlay requires its indexing analyser. Enable analysers for generated verification projects and rebuild." />
+            </Target>
+            """));
         project.Add(new XElement("Target", new XAttribute("Name", "InlayIndexInputs"),
             new XAttribute("AfterTargets", "Build"), new XAttribute("Condition", "'$(DesignTimeBuild)' != 'true'"),
             new XElement("WriteLinesToFile",

@@ -30,14 +30,21 @@ internal sealed record BuildIndex(string Fingerprint, string[] Inputs, Runner[] 
     static BuildIndex? Load(Command command, string? project)
     {
         var path = FileName(command, project);
+        var result = ReadFile(path);
+        if (result == null) return null;
+        try { return result.Fingerprint == Stamp(command, path, result.Inputs) ? result : null; }
+        catch (IOException) { return null; }
+    }
+
+    static BuildIndex? ReadFile(string path)
+    {
         if (!File.Exists(path)) return null;
         try
         {
             var bytes = File.ReadAllBytes(path);
             if (bytes.Length <= ChecksumSize || !SHA256.HashData(bytes.AsSpan(ChecksumSize)).AsSpan().SequenceEqual(bytes.AsSpan(0, ChecksumSize)))
                 return null;
-            var result = JsonSerializer.Deserialize<BuildIndex>(bytes.AsSpan(ChecksumSize));
-            return result != null && result.Fingerprint == Stamp(command, path, result.Inputs) ? result : null;
+            return JsonSerializer.Deserialize<BuildIndex>(bytes.AsSpan(ChecksumSize));
         }
         catch (IOException) { return null; }
         catch (JsonException) { return null; }
@@ -48,8 +55,8 @@ internal sealed record BuildIndex(string Fingerprint, string[] Inputs, Runner[] 
         var scope = command.Project == null ? null : runners[0].Owner.Name;
         var path = FileName(command, scope);
         var inputs = InputsFor(workspace, runners).Distinct().Order(StringComparer.Ordinal).ToArray();
-        if (Load(command, scope) is { } previous && inputs.SequenceEqual(previous.Inputs)) return;
         var fingerprint = Stamp(command, path, inputs);
+        if (ReadFile(path) is { } previous && previous.Fingerprint == fingerprint && inputs.SequenceEqual(previous.Inputs)) return;
         var index = CheckIndex.Combine(runners.Select(r => ReadChecks(workspace, r)));
         var compact = runners.Select(r => r with
         {

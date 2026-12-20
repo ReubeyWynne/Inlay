@@ -15,7 +15,7 @@ Keep C# tests beside their subjects. The local .NET tool generates test projects
 
 ## Try Inlay 0.3.0-preview.1
 
-These instructions target the 0.3 release candidate. For the published 0.2.0-preview.1 packages, follow the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md). Until 0.3 reaches NuGet, run `bash build.sh` in the Inlay checkout and add its absolute `packages` path as a local NuGet source in the sample directory before installing the tool.
+Use the [0.3.0-preview.1 release](https://github.com/ReubeyWynne/Inlay/releases/tag/v0.3.0-preview.1) for this example. See the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md) for the previous CLI syntax.
 
 Start with the .NET 11 SDK in an empty directory.
 
@@ -90,7 +90,11 @@ Inspection and planning can generate projects and restore packages. A dry run pr
 
 ### Repeat focused runs with the development CLI
 
+The published 0.3.0-preview.1 CLI predates compiler indexing. To try it from this checkout, run `bash build.sh` and use the CLI from `packages/` in an isolated tool installation.
+
 Run `dotnet inlay test` or `dotnet inlay verify` to create a semantic index under `obj/inlay/index`. To index one owner, run `dotnet inlay test --project Catalog`. The C# compiler runs Inlay’s analyser in each generated verification project. The analyser records the checks and their subjects in that runner’s intermediate directory. MSBuild regenerates the file when the runner needs compiling or the file is missing. The CLI combines those files after a successful build. Production projects do not load the indexing analyser.
+
+Keep analysers enabled for generated projects. `INLAY210` reports a failure while indexing a check. `INLAY211` means the indexing analyser was skipped, missing or produced no file. Fix the reported issue and rebuild before reusing the index.
 
 ```sh
 dotnet inlay test --project Catalog

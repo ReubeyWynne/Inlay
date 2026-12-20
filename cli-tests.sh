@@ -141,6 +141,20 @@ reject_stale_index
 mv saved Other/Counter.test.cs
 dotnet inlay test Counter.Value --no-build --dry-run --json > reused.json
 cmp plan.json reused.json
+other_runner=obj/inlay/Other.Tests/Other.Tests.csproj
+cp Other/Counter.test.cs saved
+sed -i 's/ReadsValue/Renamed/g' Other/Counter.test.cs
+for option in RunAnalyzers RunAnalyzersDuringBuild; do
+    if dotnet build "$other_runner" -c Release --no-restore "-p:$option=false" > disabled.log 2>&1; then exit 1; fi
+    grep -F INLAY211 disabled.log
+    reject_stale_index
+done
+sed -i 's/\[Test\]/[Test, Verifies(typeof(Counter), "Missing")]/' Other/Counter.test.cs
+if dotnet build "$other_runner" -c Release --no-restore -p:NoWarn=INLAY210 > invalid.log 2>&1; then exit 1; fi
+grep -F INLAY210 invalid.log
+reject_stale_index
+mv saved Other/Counter.test.cs
+touch Other/Counter.test.cs
 sed -i 's/ReadsValue() { }/ReadsValue() { throw new Exception(); }/' Other/Counter.test.cs
 dotnet inlay test Counter.Value
 sed -i 's/ReadsValue() { throw new Exception(); }/ReadsValue() { }/' Other/Counter.test.cs
