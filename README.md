@@ -5,100 +5,104 @@
 [![.NET 11](https://img.shields.io/badge/.NET-11-512BD4)](https://github.com/ReubeyWynne/Inlay/blob/main/global.json)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](https://opensource.org/license/mit)
 
-Write C# tests beside the code they exercise. Inlay compiles the same source into two assemblies. Your library excludes `*.test.cs` files. A separate test runner includes them.
+Keep C# tests beside their subjects. The local .NET tool generates test projects and an editor solution under `obj/inlay`. The production project excludes test and contract files.
 
-Put `Slug.test.cs` beside `Slug.cs` and call an internal method directly. You can keep the class internal without adding `partial` or `InternalsVisibleTo`.
+| File | How Inlay checks it |
+| --- | --- |
+| `Slug.test.cs` | xUnit runs against the production assembly. Standard C# accessibility applies. |
+| `Slug.source.test.cs` | TUnit compiles the source with `TEST` defined. Use this for internal access or CsCheck properties. |
+| `Slug.contract.cs` | A separate consumer assembly compiles ordinary C# against the production DLL. |
+
+## Run the packaged tool from the solution root.
+
+Start with the .NET 11 SDK in an empty directory.
+
+```sh
+dotnet new sln -n Catalog
+dotnet new classlib -n Catalog -f net11.0
+dotnet sln add Catalog/Catalog.csproj
+dotnet new tool-manifest
+dotnet tool install Inlay.Cli --version 0.2.0-preview.1
+dotnet add Catalog package Inlay.Build --version 0.2.0-preview.1
+```
+
+Set `PrivateAssets="all"` on Inlay.Build. Keep the CLI and library packages at the same version. Select Microsoft.Testing.Platform in the root `global.json`.
+
+```json
+{ "test": { "runner": "Microsoft.Testing.Platform" } }
+```
+
+Add `Catalog/Slug.cs`.
 
 ```csharp
-using TUnit.Core;
-using TUnit.Assertions;
-using TUnit.Assertions.Extensions;
+namespace Catalog;
 
+public static class Slug
+{
+    public static string Create(string text) =>
+        string.Join("-", text.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+}
+```
+
+Add `Catalog/Slug.test.cs`.
+
+```csharp
 namespace Catalog;
 
 public class SlugTests
 {
-    [Test]
-    public async Task CollapsesRepeatedSpaces() =>
-        await Assert.That(Slug.Create("  Dark   Blue  ")).IsEqualTo("dark-blue");
+    [Fact]
+    public void CollapsesSpaces() =>
+        Assert.Equal("dark-blue", Slug.Create("Dark   Blue"));
 }
 ```
 
-[Working example](https://github.com/ReubeyWynne/Inlay/tree/main/Buffer) · [Runner project](https://github.com/ReubeyWynne/Inlay/blob/main/Tests/Tests.csproj) · [Releases](https://github.com/ReubeyWynne/Inlay/releases) · [Report an issue](https://github.com/ReubeyWynne/Inlay/issues)
-
-## Start with Inlay.Build and add the checks you need.
-
-The version badges include prereleases. Use the same Inlay version across both projects.
-
-| Package | Latest version | Install in | Purpose |
-| --- | --- | --- | --- |
-| [Inlay.Build](https://www.nuget.org/packages/Inlay.Build) | [![Inlay.Build version](https://img.shields.io/nuget/vpre/Inlay.Build?label=NuGet)](https://www.nuget.org/packages/Inlay.Build) | Both projects | Separate companion tests from production code. |
-| [Inlay.CsCheck](https://www.nuget.org/packages/Inlay.CsCheck) | [![Inlay.CsCheck version](https://img.shields.io/nuget/vpre/Inlay.CsCheck?label=NuGet)](https://www.nuget.org/packages/Inlay.CsCheck) | Runner | Generate inputs and replay failing cases with TUnit. |
-| [Inlay.Static](https://www.nuget.org/packages/Inlay.Static) | [![Inlay.Static version](https://img.shields.io/nuget/vpre/Inlay.Static?label=NuGet)](https://www.nuget.org/packages/Inlay.Static) | Projects that compile assertions | Check constant assertions and detect mutations in debug assertions. |
-| [Inlay.Compilation](https://www.nuget.org/packages/Inlay.Compilation) | [![Inlay.Compilation version](https://img.shields.io/nuget/vpre/Inlay.Compilation?label=NuGet)](https://www.nuget.org/packages/Inlay.Compilation) | Runner | Check which calls compile against a built DLL. |
-
-## Run your first companion test.
-
-Use the .NET 11 SDK. From an empty directory, create two sibling projects. The commands below install the latest available Inlay preview or stable release.
+Commit the tool manifest. From a fresh checkout run the following commands.
 
 ```sh
-dotnet new classlib -n Catalog -f net11.0
-dotnet new classlib -n Catalog.Tests -f net11.0
-dotnet add Catalog package Inlay.Build --prerelease
-dotnet add Catalog.Tests package Inlay.Build --prerelease
-dotnet add Catalog.Tests package TUnit --version 1.95.7
+dotnet tool restore
+dotnet inlay inspect Slug
+dotnet inlay test --subject Slug.Create
+dotnet inlay test
 ```
 
-In both project files, add `PrivateAssets="all"` to the `Inlay.Build` package reference. This keeps the build rules local to each project.
+Use `dotnet inlay generate` to create `obj/inlay/Verification.slnx` for your editor. Regenerate after adding files. The original solution omits the generated projects. The full test command regenerates them and runs the solution, including existing test projects. `dotnet inlay verify` builds contracts and runs generated suites with TRX diagnostics for source companions.
 
-Add this property group inside `Catalog.Tests/Catalog.Tests.csproj`. Keep the generated target framework, implicit usings and package references.
+Inspection matches filenames, test names and identifiers with Roslyn syntax. It does not resolve overloads or follow indirect calls. A subject filter builds all contracts and runs matching tests. TUnit selects by method name, so identical names in other fixtures can run too. A missing subject returns a nonzero exit code.
+
+## Configure test dependencies in MSBuild.
+
+This preview supports one root `.slnx` and one single-target C# project that references Inlay.Build directly. The CLI evaluates the project with MSBuild in Release mode. Apply the same exclusions to other projects that host tests through `Directory.Build.props`.
 
 ```xml
-<PropertyGroup>
-  <OutputType>Exe</OutputType>
-  <IsPackable>false</IsPackable>
-  <InlayProject>../Catalog/Catalog.csproj</InlayProject>
-  <EnableTUnitSourceGeneration>false</EnableTUnitSourceGeneration>
-  <TUnitReflectionScanner>true</TUnitReflectionScanner>
-</PropertyGroup>
+<Project>
+  <PropertyGroup>
+    <DefaultItemExcludes>$(DefaultItemExcludes);**/*.test.cs;**/*.contract.cs</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>
+```
+
+Declare optional dependencies in the project that references Inlay.Build. Paths resolve relative to that project.
+
+```xml
 <ItemGroup>
-  <ProjectReference Include="$(InlayProject)" ReferenceOutputAssembly="false" />
+  <TestReference Include="../Kit/Kit.csproj" />
+  <TestReference Include="../Generators/Generators.csproj" OutputItemType="Analyzer" />
+  <TestSupport Include="../Fixtures/*.cs" />
+  <TestPackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
+  <TestImport Include="../Resources.props" />
 </ItemGroup>
 ```
 
-Save the following code as `Catalog/Slug.cs` and the test above as `Catalog/Slug.test.cs`. You can delete both generated `Class1.cs` files.
+The xUnit project uses test references, support files and test packages. Contracts receive the production reference and analyser projects. Use `Scope="source"` for source-only test packages. The source runner imports each TestImport for shared resources and settings. Inlay already copies framework references, so exclude them from shared imports. Keep source companions in the owning directory. Set InlayXunitVersion or InlayTUnitVersion to override the framework versions.
 
-```csharp
-namespace Catalog;
+## Migrate from 0.1.
 
-internal static class Slug
-{
-    internal static string Create(string text) =>
-        string.Join("-", text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-            .ToLowerInvariant();
-}
-```
-
-Build the library and run the tests from the parent directory.
-
-```sh
-dotnet build Catalog -c Release
-dotnet build Catalog.Tests -c Release -p:VerifyOnBuild=true
-```
-
-The second command runs the whole suite after compilation. A failing test fails the build. Design-time builds skip execution.
-
-### The runner compiles its own copy of your source.
-
-Inlay includes C# files recursively from the directory of `InlayProject`, skips `bin` and `obj`, and defines `TEST`. The runner needs its own references, compiler settings, generators and exclusions. A normal project reference to the library can introduce duplicate types.
-
-Use `#if TEST` for an inline fixture that needs private access. Select the runner project in your editor to activate that code. The [buffer example](https://github.com/ReubeyWynne/Inlay/blob/main/Buffer/HtmlBuffer.cs) also uses `partial` to share private access with a nested fixture in another file.
-
-The example uses TUnit's reflection scanner because TUnit 1.95.7 generated code that tried to box a `ReadOnlySpan<byte>` property on the enclosing type.
+Rename previous TUnit companions to `*.source.test.cs`. Ordinary `*.test.cs` now targets the built DLL. Move runner dependencies into MSBuild items. Remove the old runner from the solution once the generated suite passes. The [buffer example](Buffer/HtmlBuffer.source.test.cs) demonstrates nested private access. The repository also retains an explicit runner to test package targets independently.
 
 ## Generate inputs with Inlay.CsCheck.
 
-Run `dotnet add Catalog.Tests package Inlay.CsCheck --prerelease`. Add `using Inlay;` to the test file and place this method inside `SlugTests`.
+Create a fixture in `Catalog/Slug.source.test.cs` with `using Inlay;`, `using TUnit.Core;`, `using TUnit.Assertions;` and `using TUnit.Assertions.Extensions;`. The generated source runner already includes CsCheck.
 
 ```csharp
 [Test, ForAll(Iterations = 500)]
@@ -121,7 +125,6 @@ public bool NormalisationIsIdempotent([From<Utf16>] string input) =>
 
 To reproduce a failure, replace `Iterations = 500` with `Replay = "…"` using the seed from CsCheck. Replay runs one iteration. TUnit can display placeholder arguments during discovery. Use the generated inputs in the failure report.
 
-Preview.5 replaces `InlaySource` with a project path in `InlayProject`. Keep the explicit project reference for clean restores. Replace `[From<T, Provider>]` with `[From<Provider>]`. Replay with the same package versions and generators.
 
 ## Check constants during compilation with Inlay.Static.
 
@@ -146,9 +149,9 @@ The C# compiler requires a constant attribute argument. Changing the multiplier 
 
 ## Test the public API against the production DLL.
 
-Install `Inlay.Compilation` in the runner. The build copies the production DLL into the runner's `inspection` directory. Call `consumer.WithAspNetCore()` in a runner referencing Microsoft.AspNetCore.App to include ASP.NET Core. Use `ProductionAssembly.Load(dll).ExcludesFixturesFrom(typeof(SlugTests).Assembly).ExcludesReferences("Inlay", "TUnit", "CsCheck")` to check isolation.
+The generated source runner includes `Inlay.Compilation`. The build copies the production DLL into the runner's `inspection` directory. Call `consumer.WithAspNetCore()` in a runner referencing Microsoft.AspNetCore.App to include ASP.NET Core. Use `ProductionAssembly.Load(dll).ExcludesFixturesFrom(typeof(SlugTests).Assembly).ExcludesReferences("Inlay", "TUnit", "CsCheck")` to check isolation.
 
-The fixture can call `Slug.Create` because the runner compiles the source. An external caller should receive `CS0122` because `Slug` is internal. Add this method to `SlugTests` with `using Inlay;` in scope.
+For an internal Slug class, add this negative probe to the source fixture. The public quickstart class would compile successfully.
 
 ```csharp
 [Test]
@@ -173,17 +176,17 @@ bash build.sh
 bash negative.sh
 ```
 
-The first script clears the local cache entries for the four package versions, packs them into `packages/` and runs the sample in Release mode. The second requires Linux and GNU sed. It checks the diagnostics and replays a known failure in a temporary copy.
+The first script clears the local cache entries for the five package versions, packs them into `packages/` and runs the sample in Release mode. The second requires Linux and GNU sed. It checks the diagnostics and replays a known failure in a temporary copy.
 
 Open `Inlay.slnx` after the first build. To rerun the sample without rebuilding, run `dotnet test --project Tests -c Release --no-build`.
 
 The sample adapts [Hyper’s HtmlBuffer](https://github.com/ReubeyWynne/hyperwidgets/blob/main/Hyper/HtmlBuffer.cs) from blob `841bd7dae09c53f2553ff6b966a4064db197436e`. Import shared resources from a common `.props` file using `$(MSBuildThisFileDirectory)` to anchor paths in both projects. Its isolation test checks production types, declared methods and assembly references.
 
-## Increasing the version on main publishes all four packages and a GitHub Release.
+## Increasing the version on main publishes all five packages and a GitHub Release.
 
 Increase `Version` in `Directory.Build.props` and merge the change into `main`. The workflow compares NuGet versions across the whole push. Pull requests, unchanged versions and decreases only run verification.
 
-After both verification scripts pass, the workflow publishes the four tested packages through the `Nuget` environment. It then creates a GitHub Release with generated notes and a `v` tag on the verified commit. Versions such as `0.1.0-preview.4` produce prereleases.
+After both verification scripts pass, the workflow publishes the five tested packages through the `Nuget` environment. It then creates a GitHub Release with generated notes and a `v` tag on the verified commit. Versions such as `0.1.0-preview.4` produce prereleases.
 
 You can still push a matching version tag with or without the `v` prefix. The release uses that tag. To retry a failed job, rerun the original workflow run so that the commit stays the same. Retries skip existing package versions and releases.
 
