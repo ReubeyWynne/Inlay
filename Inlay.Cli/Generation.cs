@@ -28,23 +28,24 @@ internal static class Generation
         if (collision != null)
             throw new InvalidOperationException($"Duplicate runner {collision.Key} for {string.Join(", ", collision.Select(r => r.Owner.Path))}.");
 
-        if (!write)
-        {
-            foreach (var runner in runners)
-                if (!File.Exists(runner.Path) || File.ReadAllText(runner.Path) != Project(runner).ToString())
-                    throw new InvalidOperationException($"Missing or stale project {runner.Path}. Run dotnet inlay test before --no-build.");
-            return runners;
-        }
-
-        Save(VerifiesSource, Path.Combine(output, "Verifies.g.cs"));
+        Ensure(VerifiesSource, Path.Combine(output, "Verifies.g.cs"));
         foreach (var runner in runners)
-            Save(Project(runner).ToString(), runner.Path);
+            Ensure(Project(runner).ToString(), runner.Path);
 
         var projects = workspace.Projects.Concat(runners.Select(r => r.Path));
         var solution = new XElement("Solution", projects.Select(path =>
             new XElement("Project", new XAttribute("Path", Path.GetRelativePath(output, path).Replace('\\', '/')))));
-        Save(solution.ToString(), Path.Combine(output, "Verification.slnx"));
+        Ensure(solution.ToString(), Path.Combine(output, "Verification.slnx"));
         return runners;
+
+        void Ensure(string content, string path)
+        {
+            if (File.Exists(path) && File.ReadAllText(path) == content) return;
+            if (!write)
+                throw new InvalidOperationException($"Missing or stale project input {path}. Run dotnet inlay test before --no-build.");
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, content);
+        }
     }
 
     static Mode CompilationMode(string file) =>
@@ -165,12 +166,5 @@ internal static class Generation
         if (version.Length > 0) package.SetAttributeValue("Version", version);
         package.SetAttributeValue("PrivateAssets", "all");
         return package;
-    }
-
-    static void Save(string content, string path)
-    {
-        if (File.Exists(path) && File.ReadAllText(path) == content) return;
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, content);
     }
 }

@@ -11,4 +11,5 @@ done
 dotnet restore Tests -p:RestoreAdditionalProjectSources="$PWD/packages" --force
 dotnet build Tests --no-restore -c Release -p:VerifyOnBuild=true
 
+dotnet run --project Inlay.Cli -c Release --no-build -- test --project Inlay.Cli
 bash cli-tests.sh

@@ -8,6 +8,7 @@ mkdir "$work/Buffer"
 cp Buffer/*.{cs,csproj} "$work/Buffer/"
 cp -r packages "$work/"
 cd "$work"
+export DOTNET_CLI_HOME="$work/.dotnet-home"
 echo '<Solution><Project Path="Buffer/Buffer.csproj" /></Solution>' > Sample.slnx
 dotnet new tool-manifest
 dotnet tool install Inlay.Cli --version "$version" --source "$work/packages"
@@ -115,6 +116,13 @@ echo 'public class Late { [Fact] public void Example() {} }' > Other/Late.test.c
 if dotnet inlay test --no-build > stale.log 2>&1; then exit 1; fi
 grep -F 'stale project' stale.log
 rm Other/Late.test.cs
+dotnet sln Sample.slnx remove Scheduling/Scheduling.csproj
+if dotnet inlay test --no-build --dry-run > stale.log 2>&1; then exit 1; fi
+grep -F 'Verification.slnx' stale.log
+dotnet sln Sample.slnx add Scheduling/Scheduling.csproj
+echo '// stale' >> obj/inlay/Verifies.g.cs
+if dotnet inlay test --no-build --dry-run > stale.log 2>&1; then exit 1; fi
+grep -F 'Verifies.g.cs' stale.log
 echo 'namespace Duplicate; public class Slug { public static string Id() => ""; }' > Other/Slug.cs
 if dotnet inlay inspect Slug.Id > ambiguous.log 2>&1; then exit 1; fi
 grep -F 'Ambiguous subject' ambiguous.log

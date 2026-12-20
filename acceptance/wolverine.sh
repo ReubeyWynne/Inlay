@@ -5,6 +5,7 @@ trap 'rm -rf "$work"' EXIT
 cp global.json "$work/"
 cp -r acceptance/Scheduling packages "$work/"
 cd "$work"
+export DOTNET_CLI_HOME="$work/.dotnet-home"
 export NUGET_PACKAGES="$work/.packages"
 cat > NuGet.Config <<'XML'
 <configuration>
