@@ -13,9 +13,9 @@ Keep C# tests beside their subjects. The local .NET tool generates test projects
 | `Slug.source.test.cs` | TUnit compiles the source with `TEST` defined. Use this for internal access or CsCheck properties. |
 | `Slug.contract.cs` | A separate consumer assembly compiles ordinary C# against the production DLL. |
 
-## Try Inlay 0.3.0-preview.1
+## Try Inlay 0.3.0-preview.2
 
-Use the [0.3.0-preview.1 release](https://github.com/ReubeyWynne/Inlay/releases/tag/v0.3.0-preview.1) for this example. See the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md) for the previous CLI syntax.
+Use the [0.3.0-preview.2 release](https://github.com/ReubeyWynne/Inlay/releases/tag/v0.3.0-preview.2) for this example. See the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md) for the previous CLI syntax.
 
 Start with the .NET 11 SDK in an empty directory.
 
@@ -24,8 +24,8 @@ dotnet new sln -n Catalog
 dotnet new classlib -n Catalog -f net11.0
 dotnet sln add Catalog/Catalog.csproj
 dotnet new tool-manifest
-dotnet tool install Inlay.Cli --version 0.3.0-preview.1
-dotnet add Catalog package Inlay.Build --version 0.3.0-preview.1
+dotnet tool install Inlay.Cli --version 0.3.0-preview.2
+dotnet add Catalog package Inlay.Build --version 0.3.0-preview.2
 ```
 
 Set `PrivateAssets="all"` on Inlay.Build. Keep the CLI and library packages at the same version. Select Microsoft.Testing.Platform in the root `global.json`.
@@ -88,9 +88,9 @@ Use `[Verifies(typeof(Slug), nameof(Slug.Create))]` on a fixture or method when 
 
 Inspection and planning can generate projects and restore packages. A dry run prints the commands without running a build or tests. Arguments following `--` go directly to the selected runners. Scope framework-specific options to a compatible runner.
 
-### Repeat focused runs with the development CLI
+### Repeat focused runs with --no-build
 
-The published 0.3.0-preview.1 CLI predates compiler indexing. To try it from this checkout, run `bash build.sh` and use the CLI from `packages/` in an isolated tool installation.
+After upgrading from 0.3.0-preview.1, run `dotnet inlay test` once to index existing projects. You can keep your `bin` and `obj` directories.
 
 Run `dotnet inlay test` or `dotnet inlay verify` to create a semantic index under `obj/inlay/index`. To index one owner, run `dotnet inlay test --project Catalog`. The C# compiler runs Inlay’s analyser in each generated verification project. The analyser records the checks and their subjects in that runner’s intermediate directory. MSBuild regenerates the file when the runner needs compiling or the file is missing. The CLI combines those files after a successful build. Production projects do not load the indexing analyser.
 
