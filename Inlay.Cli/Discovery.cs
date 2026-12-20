@@ -7,9 +7,16 @@ namespace Inlay.Cli;
 
 internal static class Discovery
 {
-    public static Check[] Find(Workspace workspace, Runner[] runners, string? subject)
+    public static Check[] Find(Workspace workspace, Runner[] runners, string? subject, bool noBuild)
     {
         using var session = MSBuildWorkspace.Create(new Dictionary<string, string> { ["Configuration"] = workspace.Configuration });
+        if (noBuild)
+        {
+            session.LoadMetadataForReferencedProjects = true;
+            foreach (var owner in runners.Select(r => r.Owner).Distinct())
+                if (!session.CurrentSolution.Projects.Any(p => p.FilePath == owner.Path))
+                    session.OpenProjectAsync(owner.Path).GetAwaiter().GetResult();
+        }
         foreach (var runner in runners)
             session.OpenProjectAsync(runner.Path).GetAwaiter().GetResult();
 

@@ -3,7 +3,7 @@ using Scheduling;
 using Wolverine;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.Host.UseWolverine();
+builder.Host.UseWolverine(options => options.Discovery.IncludeAssembly(typeof(AllocateEngineer).Assembly));
 builder.Services.AddMarten(options =>
     options.Connection(builder.Configuration.GetConnectionString("Scheduling")!));
 

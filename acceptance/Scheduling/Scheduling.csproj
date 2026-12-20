@@ -6,8 +6,9 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Inlay.Build" Version="$(InlayVersion)" PrivateAssets="all" />
-    <PackageReference Include="WolverineFx.Marten" Version="5.14.0" />
+    <PackageReference Include="WolverineFx.Marten" Version="6.18.0" />
     <TestPackageReference Include="Alba" Version="9.0.0" />
+    <TestPackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.11" />
     <TestPackageReference Include="Testcontainers.PostgreSql" Version="4.17.0" />
   </ItemGroup>
 </Project>
