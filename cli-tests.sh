@@ -105,13 +105,39 @@ dotnet inlay test Counter.Value --no-build --dry-run --json > plan.json
 grep -F 'First/ReadsValue' plan.json
 grep -F 'Other.Explicit.ViaHelper' plan.json
 if grep -Eq 'Second/ReadsValue|"build"' plan.json; then exit 1; fi
+dotnet inlay test HtmlBuffer --no-build
+dotnet inlay test HtmlBuffer.AppendUtf8 --no-build
+reject_stale_index() {
+    if dotnet inlay test Counter.Value --no-build --dry-run "$@" > stale.log 2>&1; then exit 1; fi
+    grep -F 'stale discovery index' stale.log
+}
+runner=obj/inlay/Other.Tests/bin/Release/net11.0/Other.Tests.dll
+mv "$runner" saved.dll
+reject_stale_index
+mv saved.dll "$runner"
+mkdir saved-index
+cp obj/inlay/index/*.idx saved-index/
+for index in obj/inlay/index/*.idx; do printf broken > "$index"; done
+reject_stale_index
+mv saved-index/*.idx obj/inlay/index/
+reject_stale_index --configuration Debug
+reject_stale_index --framework net11.0
+echo 'class NewInput {}' > Other/NewInput.cs
+reject_stale_index
+rm Other/NewInput.cs
+cp Other/Counter.test.cs saved
+sed -i 's/ReadsValue/OtherValue/g' Other/Counter.test.cs
+touch -r saved Other/Counter.test.cs
+reject_stale_index
+mv saved Other/Counter.test.cs
+dotnet inlay test Counter.Value --no-build --dry-run --json > reused.json
+cmp plan.json reused.json
 sed -i 's/ReadsValue() { }/ReadsValue() { throw new Exception(); }/' Other/Counter.test.cs
 dotnet inlay test Counter.Value
 sed -i 's/ReadsValue() { throw new Exception(); }/ReadsValue() { }/' Other/Counter.test.cs
 sed -i 's/Assert.NotNull(new object())/throw new Exception("unexpected example")/' Buffer/Slug.test.cs
 dotnet inlay test Slug.Id
-dotnet inlay test HtmlBuffer --no-build
-dotnet inlay test HtmlBuffer.AppendUtf8 --no-build
+reject_stale_index
 echo 'public class Late { [Fact] public void Example() {} }' > Other/Late.test.cs
 if dotnet inlay test --no-build > stale.log 2>&1; then exit 1; fi
 grep -F 'stale project' stale.log

@@ -7,10 +7,10 @@ namespace Inlay.Cli;
 
 internal static class Discovery
 {
-    public static Check[] Find(Workspace workspace, Runner[] runners, string? subject, bool noBuild)
+    public static CheckIndex Scan(Workspace workspace, Runner[] runners, bool built)
     {
         using var session = MSBuildWorkspace.Create(new Dictionary<string, string> { ["Configuration"] = workspace.Configuration });
-        if (noBuild)
+        if (built)
         {
             session.LoadMetadataForReferencedProjects = true;
             foreach (var owner in runners.Select(r => r.Owner).Distinct())
@@ -43,8 +43,9 @@ internal static class Discovery
             if (owner != null) symbols.Add(owner, compilation);
         }
 
-        var selected = subject == null ? null : symbols.Resolve(subject);
-        var checks = new List<Check>();
+        var subjects = symbols.Subjects;
+        var ids = subjects.Index().ToDictionary(pair => pair.Item, pair => pair.Index);
+        var checks = new List<IndexedCheck>();
         foreach (var runner in runners)
         {
             var compilation = compilations[runner];
@@ -57,9 +58,8 @@ internal static class Discovery
                 void Record(SyntaxNode node, string type, string name, string kind, IMethodSymbol? method)
                 {
                     var targets = symbols.Associations(model, node, method, companion);
-                    if (selected != null && !selected.Overlaps(targets)) return;
-                    checks.Add(new Check(runner, type, name, tree.FilePath, node.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
-                        kind, targets.Select(t => t.Name).Distinct().Order(StringComparer.Ordinal).ToArray()));
+                    checks.Add(new IndexedCheck(runner.Path, type, name, tree.FilePath, node.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
+                        kind, targets.Select(t => ids[t]).ToArray()));
                 }
 
                 if (runner.Mode == Mode.Contract)
@@ -76,9 +76,7 @@ internal static class Discovery
                 }
             }
         }
-        if (subject != null && checks.Count == 0)
-            throw new InvalidOperationException($"No matching checks for {subject}.");
-        return checks.OrderBy(c => c.File, StringComparer.Ordinal).ThenBy(c => c.Line).ToArray();
+        return new(subjects, checks.OrderBy(c => c.File, StringComparer.Ordinal).ThenBy(c => c.Line).ToArray());
     }
 
     static string RuntimeName(INamedTypeSymbol type) => type.ContainingType is { } parent

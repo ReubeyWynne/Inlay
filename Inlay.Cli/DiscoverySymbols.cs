@@ -6,11 +6,9 @@ namespace Inlay.Cli;
 
 internal sealed class DiscoverySymbols
 {
-    internal sealed record Target(string Project, string Type, string Name, string Id);
-
     static readonly SymbolDisplayFormat Qualified = new(typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces);
-    readonly Dictionary<(string Assembly, string Id), Target> symbols = [];
-    readonly HashSet<Target> targets = [];
+    readonly Dictionary<(string Assembly, string Id), Subject> symbols = [];
+    readonly HashSet<Subject> targets = [];
 
     public void Add(Owner owner, Compilation compilation)
     {
@@ -22,7 +20,7 @@ internal sealed class DiscoverySymbols
             void Register(ISymbol symbol, string label)
             {
                 if (symbol.GetDocumentationCommentId() is not { } id) return;
-                var target = new Target(owner.Path, type.GetDocumentationCommentId()!, label, id);
+                var target = new Subject(owner.Path, type.GetDocumentationCommentId()!, label, id);
                 symbols[(compilation.Assembly.Name, id)] = target;
                 targets.Add(target);
             }
@@ -33,19 +31,9 @@ internal sealed class DiscoverySymbols
         }
     }
 
-    public HashSet<Target> Resolve(string subject)
-    {
-        var matches = targets.Where(t => t.Id == subject || t.Name == subject || t.Name.EndsWith("." + subject, StringComparison.Ordinal)).ToHashSet();
-        if (matches.Count == 0) throw new InvalidOperationException($"Unknown subject '{subject}'.");
-        if (matches.Select(t => (t.Project, t.Type, t.Name)).Distinct().Count() > 1)
-        {
-            var options = matches.Select(t => $"{t.Id} ({Path.GetFileName(t.Project)})").Order(StringComparer.Ordinal);
-            throw new InvalidOperationException($"Ambiguous subject '{subject}'. Specify a project or symbol ID: {string.Join(", ", options)}.");
-        }
-        return matches;
-    }
+    public Subject[] Subjects => [.. targets];
 
-    public Target? Companion(Owner owner, string path)
+    public Subject? Companion(Owner owner, string path)
     {
         var stem = Path.GetFileName(path).Split('.')[0];
         var matches = targets.Where(t => t.Project == owner.Path && t.Id == t.Type &&
@@ -53,16 +41,16 @@ internal sealed class DiscoverySymbols
         return matches.Length == 1 ? matches[0] : null;
     }
 
-    Target? Lookup(ISymbol symbol)
+    Subject? Lookup(ISymbol symbol)
     {
         symbol = (symbol is IMethodSymbol { ReducedFrom: { } reduced } ? reduced : symbol).OriginalDefinition;
         return symbol.ContainingAssembly is { } assembly && symbol.GetDocumentationCommentId() is { } id
             ? symbols.GetValueOrDefault((assembly.Name, id)) : null;
     }
 
-    public HashSet<Target> Associations(SemanticModel model, SyntaxNode node, IMethodSymbol? method, Target? companion)
+    public HashSet<Subject> Associations(SemanticModel model, SyntaxNode node, IMethodSymbol? method, Subject? companion)
     {
-        var result = new HashSet<Target>();
+        var result = new HashSet<Subject>();
         if (companion != null) result.Add(companion);
         if (method != null)
         {
@@ -74,7 +62,7 @@ internal sealed class DiscoverySymbols
                 result.Add(target);
                 if (attribute.ConstructorArguments.ElementAtOrDefault(1).Value is string member)
                 {
-                    var members = type.OriginalDefinition.GetMembers(member).Select(Lookup).OfType<Target>().ToArray();
+                    var members = type.OriginalDefinition.GetMembers(member).Select(Lookup).OfType<Subject>().ToArray();
                     if (members.Length == 0) throw new InvalidOperationException($"Unknown [Verifies] member {type}.{member} on {method}.");
                     result.UnionWith(members);
                 }

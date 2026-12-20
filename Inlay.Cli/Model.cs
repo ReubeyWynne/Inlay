@@ -1,7 +1,7 @@
 namespace Inlay.Cli;
 
 internal enum Mode { Assembly, Source, Contract }
-internal sealed record Workspace(string Root, string Solution, string Configuration, string[] Projects, Owner[] Owners, string[] Diagnostics);
+internal sealed record Workspace(string Root, string Solution, string Configuration, string[] Projects, Owner[] Owners, string[] Diagnostics, string[] Imports);
 internal sealed record Owner(string Path, string Tfm, string Version, string[] Production, string[] Companions, Dictionary<string,string> Properties, Dictionary<string,Item[]> Items)
 {
     public string Name => System.IO.Path.GetFileNameWithoutExtension(Path);

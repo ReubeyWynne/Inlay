@@ -86,7 +86,21 @@ Roslyn resolves direct references in a check. A matching companion filename asso
 
 Use `[Verifies(typeof(Slug), nameof(Slug.Create))]` on a fixture or method when a helper hides the call. Inspection lists declarations and their locations. A theory can produce multiple cases at runtime. A contract compiles with its entire consumer project.
 
-Inspection and planning can generate projects and restore packages. A dry run prints the commands without running a build or tests. Use `--no-build` only after building the same configuration. Inlay checks the generated files against the current project structure. It cannot tell whether your binaries reflect edits to existing source files. Arguments following `--` go directly to the selected runners. Scope framework-specific options to a compatible runner.
+Inspection and planning can generate projects and restore packages. A dry run prints the commands without running a build or tests. Arguments following `--` go directly to the selected runners. Scope framework-specific options to a compatible runner.
+
+### Repeat focused runs with the development CLI
+
+Run `dotnet inlay test` or `dotnet inlay verify` to create a semantic index under `obj/inlay/index`. To index one owner, run `dotnet inlay test --project Catalog`. The first run scans the built projects with Roslyn. Subsequent unchanged builds reuse the index.
+
+```sh
+dotnet inlay test --project Catalog
+dotnet inlay test Slug.Create --project Catalog --no-build
+dotnet inlay test Slug --project Catalog --no-build --dry-run --json
+```
+
+Focused `--no-build` runs validate the index and select checks without opening an MSBuild or Roslyn workspace. Use the same configuration and target framework. A full index can serve a project query. A project index only covers that owner. Building an individual subject does not refresh the index.
+
+Inlay checks file contents, including source files, project definitions, evaluated imports, generated projects, compiler inputs and runner assemblies. A change elsewhere in the solution can invalidate the index. If it is missing or stale, repeat the first command. Rebuild after changing SDKs, environment variables or external inputs that MSBuild does not record. Use `inspect` for live source discovery.
 
 ## Each production project can own its tests.
 

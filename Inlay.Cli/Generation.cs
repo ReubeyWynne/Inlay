@@ -129,6 +129,12 @@ internal static class Generation
             foreach (var dependency in owner.Get("TestPackageReference").Where(InScope))
                 items.Add(Package(dependency["Identity"], dependency["Version"]));
         }
+        project.Add(new XElement("Target", new XAttribute("Name", "InlayIndexInputs"),
+            new XAttribute("AfterTargets", "Build"), new XAttribute("Condition", "'$(DesignTimeBuild)' != 'true'"),
+            new XElement("WriteLinesToFile",
+                new XAttribute("File", "$(MSBuildProjectDirectory)/obj/$(Configuration).inlay-inputs"),
+                new XAttribute("Lines", "$(TargetPath);@(Compile->'%(FullPath)');@(AdditionalFiles->'%(FullPath)');@(Analyzer->'%(FullPath)');@(ReferencePath->'%(FullPath)');@(EditorConfigFiles->'%(FullPath)')"),
+                new XAttribute("Overwrite", true), new XAttribute("WriteOnlyWhenDifferent", true))));
         return project;
     }
 
