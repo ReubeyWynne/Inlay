@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Inlay.Build" Version="$(InlayVersion)" PrivateAssets="all" />
+    <PackageReference Include="WolverineFx.Marten" Version="6.18.0" />
+    <PackageReference Include="WolverineFx.RuntimeCompilation" Version="6.18.0" />
+    <TestPackageReference Include="Alba" Version="9.0.0" />
+    <TestPackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
+    <TestPackageReference Include="Testcontainers.PostgreSql" Version="4.17.0" />
+  </ItemGroup>
+</Project>

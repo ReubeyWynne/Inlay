@@ -90,7 +90,20 @@ Inspection and planning can generate projects and restore packages. A dry run pr
 
 Reference Inlay.Build privately in each owning project. Remove any solution-wide `DefaultItemExcludes` entries for companions. Inlay.Build collects companions before removing them from production compilation. Use `--solution` to select a .slnx file, `--configuration` to override Release and `--framework` to select a target for multi-target projects.
 
-`InlayTestFramework` sets the default framework for both modes. `InlaySourceTestFramework` overrides the source framework. Without either property, assembly tests use xUnit and source tests use TUnit. Both frameworks manage their own fixtures and infrastructure.
+`InlayTestFramework` sets the default framework for both modes. `InlaySourceTestFramework` overrides the source framework. Without either property, assembly tests use xUnit and source tests use TUnit. Use `xunit`, `tunit` or `nunit` for either property. Each framework manages its own fixtures and infrastructure.
+
+For example, this configuration runs NUnit against the production assembly and TUnit against source.
+
+```xml
+<PropertyGroup>
+  <InlayTestFramework>nunit</InlayTestFramework>
+  <InlaySourceTestFramework>tunit</InlaySourceTestFramework>
+</PropertyGroup>
+```
+
+Set `InlayNUnitVersion` and `InlayNUnitAdapterVersion` to override the NUnit packages. Focused runs select the fixture and method. NUnit expands all cases of a selected parameterised method.
+
+The [scheduling example](https://github.com/ReubeyWynne/Inlay/tree/main/acceptance/Scheduling) uses an ordinary xUnit class fixture to start PostgreSQL with Testcontainers and host the application with Alba. A request invokes a Wolverine handler that persists an allocation with Marten. Because HTTP hides the handler invocation, the test declares its subject with `[Verifies]`. The runner handles setup and disposal for both full and focused runs.
 
 `doctor` reports unclaimed MSBuild items (INLAY201), production leaks (INLAY202), test methods in support files (INLAY204) and conflicting owners (INLAY209). Files excluded from all evaluated items are invisible.
 

@@ -56,6 +56,42 @@ public class Explicit
     static int Read() => new Counter().Value;
 }
 CS
+mkdir Scheduling
+cat > Scheduling/Scheduling.csproj <<'XML'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <InlayTestFramework>nunit</InlayTestFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Inlay.Build" Version="$(Version)" PrivateAssets="all" />
+  </ItemGroup>
+</Project>
+XML
+dotnet sln Sample.slnx add Scheduling/Scheduling.csproj
+echo 'namespace Scheduling; public record Shift(int Start, int End) { public int Duration => End - Start; }' > Scheduling/Shift.cs
+cat > Scheduling/Shift.test.cs <<'CS'
+namespace Scheduling;
+public class Rota
+{
+    [TestCase(1, 3)]
+    [TestCase(2, 4)]
+    public void Length(int start, int end)
+    {
+        Assert.That(new Shift(start, end).Duration, Is.EqualTo(2));
+        if (Environment.GetEnvironmentVariable("MARKERS") is { } path)
+            File.WriteAllText(Path.Combine(path, start.ToString()), "ran");
+    }
+}
+public class Unrelated
+{
+    [Test] public void Length() => Assert.That(Environment.GetEnvironmentVariable("MARKERS"), Is.Null);
+}
+CS
+echo 'namespace Scheduling; public class Internal { [Test] public void StartTime() => Assert.That(new Shift(1, 2).Start, Is.EqualTo(1)); }' > Scheduling/Shift.source.test.cs
+dotnet inlay test --project Scheduling
+mkdir markers
+MARKERS="$PWD/markers" dotnet inlay test Shift.Duration --project Scheduling --no-build
+test -f markers/1 && test -f markers/2 || exit 1
 dotnet inlay doctor
 dotnet inlay inspect Slug.Id --json > index.json
 python3 -c 'import json; checks=json.load(open("index.json")); assert sorted(c["kind"] for c in checks)==["contract","example"],checks'
