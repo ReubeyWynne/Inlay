@@ -13,7 +13,9 @@ Keep C# tests beside their subjects. The local .NET tool generates test projects
 | `Slug.source.test.cs` | TUnit compiles the source with `TEST` defined. Use this for internal access or CsCheck properties. |
 | `Slug.contract.cs` | A separate consumer assembly compiles ordinary C# against the production DLL. |
 
-## Run the packaged tool from the solution root.
+## Try Inlay 0.3.0-preview.1
+
+These instructions target the 0.3 release candidate. For the published 0.2.0-preview.1 packages, follow the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md). Until 0.3 reaches NuGet, run `bash build.sh` in the Inlay checkout and add its absolute `packages` path as a local NuGet source in the sample directory before installing the tool.
 
 Start with the .NET 11 SDK in an empty directory.
 
@@ -22,8 +24,8 @@ dotnet new sln -n Catalog
 dotnet new classlib -n Catalog -f net11.0
 dotnet sln add Catalog/Catalog.csproj
 dotnet new tool-manifest
-dotnet tool install Inlay.Cli --version 0.2.0-preview.1
-dotnet add Catalog package Inlay.Build --version 0.2.0-preview.1
+dotnet tool install Inlay.Cli --version 0.3.0-preview.1
+dotnet add Catalog package Inlay.Build --version 0.3.0-preview.1
 ```
 
 Set `PrivateAssets="all"` on Inlay.Build. Keep the CLI and library packages at the same version. Select Microsoft.Testing.Platform in the root `global.json`.
@@ -68,9 +70,9 @@ dotnet inlay test
 
 Use `dotnet inlay generate` to create `obj/inlay/Verification.slnx` for your editor. Regenerate after adding files. The original solution omits the generated projects. The full test command regenerates them and runs the solution, including existing test projects. `dotnet inlay verify` builds contracts and runs generated suites with TRX diagnostics for source companions.
 
-## The 0.3 development CLI selects production symbols.
+## Find and run checks for a production symbol
 
-The commands here describe the development build. Run `bash build.sh` and install the local tool from `packages` in a clean NuGet cache when testing unpublished changes. The published 0.2 tool still uses `--subject`.
+When upgrading from 0.2, replace `test --subject Slug.Create` with `test Slug.Create`. Give each production project its own Inlay.Build reference and test dependencies. Run `doctor` to check ownership, then run the full suite before using `--no-build`.
 
 ```sh
 dotnet inlay doctor
@@ -84,7 +86,7 @@ Roslyn resolves direct references in a check. A matching companion filename asso
 
 Use `[Verifies(typeof(Slug), nameof(Slug.Create))]` on a fixture or method when a helper hides the call. Inspection lists declarations and their locations. A theory can produce multiple cases at runtime. A contract compiles with its entire consumer project.
 
-Inspection and planning can generate projects and restore packages. A dry run prints the commands without running a build or tests. Use `--no-build` only after building the same configuration. Arguments following `--` go directly to the selected runners. Scope framework-specific options to a compatible runner.
+Inspection and planning can generate projects and restore packages. A dry run prints the commands without running a build or tests. Use `--no-build` only after building the same configuration. Inlay checks the generated files against the current project structure. It cannot tell whether your binaries reflect edits to existing source files. Arguments following `--` go directly to the selected runners. Scope framework-specific options to a compatible runner.
 
 ## Each production project can own its tests.
 
@@ -201,7 +203,7 @@ bash build.sh
 bash negative.sh
 ```
 
-The first script clears the local cache entries for the five package versions, packs them into `packages/` and runs the sample in Release mode. The second requires Linux and GNU sed. It checks the diagnostics and replays a known failure in a temporary copy.
+The first script clears the local cache entries for the five package versions, packs them into `packages/` and runs the bootstrap sample, the CLI’s own co-located tests and independent packed-tool checks. To run just the CLI tests afterwards, use `dotnet run --project Inlay.Cli -c Release --no-build -- test --project Inlay.Cli`. The second requires Linux and GNU sed. It checks the diagnostics and replays a known failure in a temporary copy.
 
 Open `Inlay.slnx` after the first build. To rerun the sample without rebuilding, run `dotnet test --project Tests -c Release --no-build`.
 
