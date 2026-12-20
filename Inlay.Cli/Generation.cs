@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Xml.Linq;
 
 namespace Inlay.Cli;
@@ -28,25 +29,45 @@ internal static class Generation
         if (collision != null)
             throw new InvalidOperationException($"Duplicate runner {collision.Key} for {string.Join(", ", collision.Select(r => r.Owner.Path))}.");
 
-        Ensure(VerifiesSource, Path.Combine(output, "Verifies.g.cs"));
-        foreach (var runner in runners)
-            Ensure(Project(runner).ToString(), runner.Path);
-
         var projects = workspace.Projects.Concat(runners.Select(r => r.Path));
-        var solution = new XElement("Solution", projects.Select(path =>
-            new XElement("Project", new XAttribute("Path", Path.GetRelativePath(output, path).Replace('\\', '/')))));
-        Ensure(solution.ToString(), Path.Combine(output, "Verification.slnx"));
-        return runners;
-
-        void Ensure(string content, string path)
+        Ensure(Solution(output, projects), Path.Combine(output, "Verification.slnx"), write);
+        Ensure(VerifiesSource, Path.Combine(output, "Verifies.g.cs"), write);
+        var assemblies = workspace.Owners.ToDictionary(o => o.Get("AssemblyName", o.Name), o => o.Path);
+        foreach (var runner in runners)
         {
-            if (File.Exists(path) && File.ReadAllText(path) == content) return;
-            if (!write)
-                throw new InvalidOperationException($"Missing or stale project input {path}. Run dotnet inlay test before --no-build.");
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, content);
+            var owner = runner.Owner with { Companions = [], Items = [], Properties = [],
+                Production = runner.Mode == Mode.Source ? runner.Owner.Production : [] };
+            var input = new IndexInput(runner with { Owner = owner }, assemblies);
+            Ensure(JsonSerializer.Serialize(input), Path.Combine(Path.GetDirectoryName(runner.Path)!, "inlay.runner.json"), write);
+            Ensure(Project(runner).ToString(), runner.Path, write);
         }
+
+        return runners;
     }
+
+    static void Ensure(string content, string path, bool write)
+    {
+        if (File.Exists(path) && File.ReadAllText(path) == content) return;
+        if (!write)
+            throw new InvalidOperationException($"Missing or stale project input {path}. Run dotnet inlay test before --no-build.");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content);
+    }
+
+    public static string DiscoverySolution(Workspace workspace, Runner[] runners)
+    {
+        var directory = Path.Combine(workspace.Root, "obj", "inlay", "discovery");
+        var owners = runners.Select(r => r.Owner).Distinct().ToArray();
+        var name = owners.Length == 1 ? owners[0].Name + ".Tests" : "All";
+        var path = Path.Combine(directory, name + ".slnx");
+        var projects = owners.Select(o => o.Path).Concat(runners.Select(r => r.Path));
+        Ensure(Solution(directory, projects), path, write: true);
+        return path;
+    }
+
+    static string Solution(string directory, IEnumerable<string> projects) =>
+        new XElement("Solution", projects.Select(path =>
+            new XElement("Project", new XAttribute("Path", Path.GetRelativePath(directory, path).Replace('\\', '/'))))).ToString();
 
     static Mode CompilationMode(string file) =>
         file.EndsWith(".source.test.cs", StringComparison.OrdinalIgnoreCase) ? Mode.Source :
@@ -116,6 +137,30 @@ internal static class Generation
             foreach (var dependency in owner.Get("TestPackageReference").Where(InScope))
                 items.Add(Package(dependency["Identity"], dependency["Version"]));
         }
+        props.Add(new XElement("InlayIndexPath", "$(MSBuildProjectDirectory)/obj/$(Configuration).inlay-checks"));
+        items.Add(Include("CompilerVisibleProperty", "InlayIndexPath"));
+        var indexing = new XElement("ItemGroup", new XAttribute("Condition", "'$(DesignTimeBuild)' != 'true'"),
+            Include("Analyzer", typeof(IndexAnalyzer).Assembly.Location),
+            Include("AdditionalFiles", "inlay.runner.json"),
+            Include("CustomAdditionalCompileOutputs", "$(InlayIndexPath)"),
+            Include("FileWrites", "$(InlayIndexPath)"));
+        project.Add(indexing);
+        project.Add(XElement.Parse("""
+            <Target Name="InlayCheckIndex" AfterTargets="CoreCompile" Condition="'$(DesignTimeBuild)' != 'true'">
+              <ItemGroup>
+                <_InlayIndexer Include="@(Analyzer)" Condition="'%(Analyzer.Filename)' == 'Inlay.Indexer'" />
+              </ItemGroup>
+              <Error Code="INLAY211"
+                     Condition="'$(_SkipAnalyzers)' == 'true' or '@(_InlayIndexer)' == '' or !Exists('$(InlayIndexPath)')"
+                     Text="Inlay requires its indexing analyser. Enable analysers for generated verification projects and rebuild." />
+            </Target>
+            """));
+        project.Add(new XElement("Target", new XAttribute("Name", "InlayIndexInputs"),
+            new XAttribute("AfterTargets", "Build"), new XAttribute("Condition", "'$(DesignTimeBuild)' != 'true'"),
+            new XElement("WriteLinesToFile",
+                new XAttribute("File", "$(MSBuildProjectDirectory)/obj/$(Configuration).inlay-inputs"),
+                new XAttribute("Lines", "$(TargetPath);@(Compile->'%(FullPath)');@(AdditionalFiles->'%(FullPath)');@(Analyzer->'%(FullPath)');@(ReferencePath->'%(FullPath)');@(EditorConfigFiles->'%(FullPath)')"),
+                new XAttribute("Overwrite", true), new XAttribute("WriteOnlyWhenDifferent", true))));
         return project;
     }
 

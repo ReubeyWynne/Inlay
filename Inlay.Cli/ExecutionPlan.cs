@@ -8,8 +8,9 @@ internal sealed record ExecutionPlan(Step[] Steps)
         var steps = new List<Step>();
         void Build(string target, bool verify = false)
         {
-            if (!command.NoBuild)
-                steps.Add(new(["build", target, "-c", command.Configuration, $"-p:VerifyOnBuild={verify}"]));
+            if (command.NoBuild) return;
+            string[] restore = selection == null ? [] : ["--no-restore"];
+            steps.Add(new(["build", target, "-c", command.Configuration, $"-p:VerifyOnBuild={verify}", .. restore]));
         }
 
         if (command.Verb == "test" && command.Project == null && selection == null)

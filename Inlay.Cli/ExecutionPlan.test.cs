@@ -22,6 +22,20 @@ public class ExecutionPlanTests
     }
 
     [Fact]
+    public void OnlyDiscoveryRestoresBeforeBuilding()
+    {
+        var runner = new Runner(Owner, Mode.Contract, "contract", "Contracts.csproj", []);
+        var check = new Check(runner, "Shop", "Order", "Order.contract.cs", 1, "contract", []);
+        var command = Focused with { NoBuild = false };
+
+        var focused = ExecutionPlan.Create(command, [runner], [check], "Verification.slnx");
+        var full = ExecutionPlan.Create(command with { Subject = null }, [runner], null, "Verification.slnx");
+
+        Assert.Contains("--no-restore", Assert.Single(focused.Steps).Arguments);
+        Assert.DoesNotContain("--no-restore", Assert.Single(full.Steps).Arguments);
+    }
+
+    [Fact]
     public void ContractOnlySelectionRequiresCompilation()
     {
         var runner = new Runner(Owner, Mode.Contract, "contract", "Contracts.csproj", []);

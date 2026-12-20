@@ -20,6 +20,7 @@ internal static class WorkspaceLoader
             .Select(p => Path.GetFullPath(p.Replace('\\', '/'), root))
             .Distinct(Paths).Order(Paths).ToArray();
 
+        var imports = new HashSet<string>(Paths);
         var owners = new List<Owner>();
         var diagnostics = new SortedSet<string>(StringComparer.Ordinal);
         var candidates = new HashSet<string>(Paths);
@@ -30,6 +31,7 @@ internal static class WorkspaceLoader
         foreach (var project in projects)
         {
             var evaluation = Evaluate(collection, root, project, configuration, framework);
+            imports.UnionWith(evaluation.Imports);
             var properties = evaluation.Properties;
             if (properties["InlayProject"].Length > 0) continue;
 
@@ -63,7 +65,7 @@ internal static class WorkspaceLoader
         if (owners.Count == 0)
             diagnostics.Add("INLAY201 Reference Inlay.Build in at least one production project.");
 
-        return new Workspace(root, solution, configuration, projects, [.. owners], [.. diagnostics]);
+        return new Workspace(root, solution, configuration, projects, [.. owners], [.. diagnostics], [.. imports]);
     }
 
     private static bool IsCompanion(string path) =>
@@ -75,7 +77,7 @@ internal static class WorkspaceLoader
             .Any(a => a.Name.GetLastToken().ValueText is "Fact" or "FactAttribute" or "Theory" or "TheoryAttribute"
                 or "Test" or "TestAttribute" or "TestCase" or "TestCaseAttribute" or "TestCaseSource" or "TestCaseSourceAttribute" or "ForAll" or "ForAllAttribute");
 
-    private sealed record Evaluation(Dictionary<string, string> Properties, Dictionary<string, Item[]> Items)
+    private sealed record Evaluation(Dictionary<string, string> Properties, Dictionary<string, Item[]> Items, string[] Imports)
     {
         public Item? BuildReference => FindBuild("PackageReference");
 
@@ -89,7 +91,7 @@ internal static class WorkspaceLoader
     {
         Dictionary<string, string> globals = new() { ["Configuration"] = configuration };
         string[] propertyNames = [
-            "TargetFramework", "TargetFrameworks", "InlayProject", "InlayBuildImported",
+            "AssemblyName", "TargetFramework", "TargetFrameworks", "InlayProject", "InlayBuildImported",
             "InlayTestFramework", "InlaySourceTestFramework", "InlayTUnitVersion",
             "InlayXunitVersion", "InlayNUnitVersion", "InlayNUnitAdapterVersion"
         ];
@@ -105,8 +107,9 @@ internal static class WorkspaceLoader
             var items = itemNames.ToDictionary(name => name, name => evaluated.GetItems(name)
                 .Where(i => name is not ("None" or "Content") || IsCompanion(i.EvaluatedInclude))
                 .Select(ReadItem).ToArray());
+            var imports = evaluated.Imports.Select(i => i.ImportedProject.FullPath).ToArray();
             collection.UnloadProject(evaluated);
-            return new Evaluation(properties, items);
+            return new Evaluation(properties, items, imports);
         }
 
         var evaluation = Query();

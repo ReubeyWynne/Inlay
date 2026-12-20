@@ -100,18 +100,67 @@ dotnet inlay test Slug.Id --dry-run --json > plan.json
 if grep -q Other.Tests plan.json; then exit 1; fi
 dotnet inlay generate
 dotnet inlay test
+assembly_index=obj/inlay/Other.Tests/obj/Release.inlay-checks
+source_index=obj/inlay/Other.Tests.Inlay/obj/Release.inlay-checks
+test -s "$assembly_index"
+test -s "$source_index"
+touch -r "$source_index" source-time
+rm "$assembly_index"
 dotnet inlay verify
+test -s "$assembly_index"
+if [[ "$source_index" -nt source-time ]]; then echo "Unchanged source runner was reindexed"; exit 1; fi
+dotnet inlay inspect Counter.Value --project Other --json > live.json
 dotnet inlay test Counter.Value --no-build --dry-run --json > plan.json
 grep -F 'First/ReadsValue' plan.json
 grep -F 'Other.Explicit.ViaHelper' plan.json
 if grep -Eq 'Second/ReadsValue|"build"' plan.json; then exit 1; fi
+dotnet inlay test HtmlBuffer --no-build
+dotnet inlay test HtmlBuffer.AppendUtf8 --no-build
+reject_stale_index() {
+    if dotnet inlay test Counter.Value --no-build --dry-run "$@" > stale.log 2>&1; then exit 1; fi
+    grep -F 'stale discovery index' stale.log
+}
+runner=obj/inlay/Other.Tests/bin/Release/net11.0/Other.Tests.dll
+mv "$runner" saved.dll
+reject_stale_index
+mv saved.dll "$runner"
+mkdir saved-index
+cp obj/inlay/index/*.idx saved-index/
+for index in obj/inlay/index/*.idx; do printf broken > "$index"; done
+reject_stale_index
+mv saved-index/*.idx obj/inlay/index/
+reject_stale_index --configuration Debug
+reject_stale_index --framework net11.0
+echo 'class NewInput {}' > Other/NewInput.cs
+reject_stale_index
+rm Other/NewInput.cs
+cp Other/Counter.test.cs saved
+sed -i 's/ReadsValue/OtherValue/g' Other/Counter.test.cs
+touch -r saved Other/Counter.test.cs
+reject_stale_index
+mv saved Other/Counter.test.cs
+dotnet inlay test Counter.Value --no-build --dry-run --json > reused.json
+cmp plan.json reused.json
+other_runner=obj/inlay/Other.Tests/Other.Tests.csproj
+cp Other/Counter.test.cs saved
+sed -i 's/ReadsValue/Renamed/g' Other/Counter.test.cs
+for option in RunAnalyzers RunAnalyzersDuringBuild; do
+    if dotnet build "$other_runner" -c Release --no-restore "-p:$option=false" > disabled.log 2>&1; then exit 1; fi
+    grep -F INLAY211 disabled.log
+    reject_stale_index
+done
+sed -i 's/\[Test\]/[Test, Verifies(typeof(Counter), "Missing")]/' Other/Counter.test.cs
+if dotnet build "$other_runner" -c Release --no-restore -p:NoWarn=INLAY210 > invalid.log 2>&1; then exit 1; fi
+grep -F INLAY210 invalid.log
+reject_stale_index
+mv saved Other/Counter.test.cs
+touch Other/Counter.test.cs
 sed -i 's/ReadsValue() { }/ReadsValue() { throw new Exception(); }/' Other/Counter.test.cs
 dotnet inlay test Counter.Value
 sed -i 's/ReadsValue() { throw new Exception(); }/ReadsValue() { }/' Other/Counter.test.cs
 sed -i 's/Assert.NotNull(new object())/throw new Exception("unexpected example")/' Buffer/Slug.test.cs
 dotnet inlay test Slug.Id
-dotnet inlay test HtmlBuffer --no-build
-dotnet inlay test HtmlBuffer.AppendUtf8 --no-build
+reject_stale_index
 echo 'public class Late { [Fact] public void Example() {} }' > Other/Late.test.cs
 if dotnet inlay test --no-build > stale.log 2>&1; then exit 1; fi
 grep -F 'stale project' stale.log

@@ -9,8 +9,17 @@ if (args is ["--help"] or ["-h"])
 }
 try
 {
+    var command = Command.Parse(args);
+    if (command.NoBuild && command.Subject != null)
+    {
+        var build = BuildIndex.Read(command) ?? throw new InvalidOperationException(
+            "Missing or stale discovery index. Run dotnet inlay test before --no-build.");
+        var runners = Select(command, build.Runners);
+        var checks = build.Index.Select(runners, command.Subject);
+        return Run(command, Path.GetDirectoryName(command.Solution)!, runners, checks, null);
+    }
     MSBuildLocator.RegisterDefaults();
-    return Execute(Command.Parse(args));
+    return Execute(command);
 }
 catch (Exception e)
 {
@@ -31,14 +40,7 @@ static int Execute(Command command)
         throw new InvalidOperationException(string.Join(Environment.NewLine, workspace.Diagnostics));
 
     var solution = Path.Combine(workspace.Root, "obj", "inlay", "Verification.slnx");
-    var runners = Generation.Create(workspace, !command.NoBuild);
-    if (command.Project is { } project)
-    {
-        var owners = workspace.Owners.Where(o => o.Name == project || o.Path == Path.GetFullPath(project)).ToArray();
-        if (owners.Length != 1) throw new ArgumentException($"Expected one project matching {project}.");
-        runners = runners.Where(r => r.Owner == owners[0]).ToArray();
-    }
-    if (runners.Length == 0) throw new InvalidOperationException("No companion files found.");
+    var runners = Select(command, Generation.Create(workspace, !command.NoBuild));
     if (command.Verb == "generate")
     {
         Console.WriteLine(solution);
@@ -48,10 +50,7 @@ static int Execute(Command command)
     Check[]? checks = null;
     if (command.Subject != null || command.Verb == "inspect")
     {
-        if (!command.NoBuild)
-            foreach (var runner in runners)
-                Dotnet.Capture(workspace.Root, "restore", runner.Path, $"-p:Configuration={command.Configuration}");
-        checks = Discovery.Find(workspace, runners, command.Subject, command.NoBuild);
+        checks = Discovery.Scan(workspace, runners).Select(runners, command.Subject);
         if (checks.Length == 0) throw new InvalidOperationException("No matching checks.");
         if (command.Verb == "inspect")
         {
@@ -67,17 +66,38 @@ static int Execute(Command command)
         }
     }
 
-    var plan = ExecutionPlan.Create(command, runners, checks, solution);
+    return Run(command, workspace.Root, runners, checks, workspace);
+}
+
+static Runner[] Select(Command command, Runner[] runners)
+{
+    if (command.Project is { } project)
+    {
+        var paths = runners.Select(r => r.Owner.Path).Distinct()
+            .Where(path => Path.GetFileNameWithoutExtension(path) == project || path == Path.GetFullPath(project)).ToArray();
+        if (paths.Length != 1) throw new ArgumentException($"Expected one project matching {project}.");
+        runners = runners.Where(r => r.Owner.Path == paths[0]).ToArray();
+    }
+    if (runners.Length == 0) throw new InvalidOperationException("No companion files found.");
+    return runners;
+}
+
+static int Run(Command command, string root, Runner[] runners, Check[]? checks, Workspace? workspace)
+{
+    var plan = ExecutionPlan.Create(command, runners, checks, Path.Combine(root, "obj", "inlay", "Verification.slnx"));
     if (command.DryRun)
     {
         if (command.Json) Print(plan);
         else foreach (var step in plan.Steps) Console.WriteLine("dotnet " + string.Join(" ", step.Arguments));
         return 0;
     }
+    var lastBuild = plan.Steps.LastOrDefault(s => s.Arguments[0] == "build");
     foreach (var step in plan.Steps)
     {
-        var status = Dotnet.Run(workspace.Root, step.Arguments);
+        var status = Dotnet.Run(root, step.Arguments);
         if (status != 0) return status;
+        if (step == lastBuild && checks == null && workspace != null)
+            BuildIndex.Update(command, workspace, runners);
     }
     return 0;
 }

@@ -6,8 +6,10 @@
     <Description>Discover colocated C# tests and generate verification projects for the .NET SDK.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Inlay.Indexer/Inlay.Indexer.csproj" />
     <PackageReference Include="Inlay.Build" Version="$(Version)" PrivateAssets="all" />
     <InternalsVisibleTo Include="Inlay.Cli.Tests" />
+    <PackageReference Include="System.IO.Hashing" Version="11.0.1" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.12.0" />
     <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" Version="5.12.0" />
     <PackageReference Include="Microsoft.Build.Locator" Version="1.11.2" />
