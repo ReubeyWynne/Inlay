@@ -25,9 +25,9 @@ echo 'class Fault { void Check(int x) => System.Diagnostics.Debug.Assert(++x > 0
 reject Buffer INLAY003
 rm Buffer/Fault.cs
 sed -i '/CopyTo(larger);/a\        if (length > 0) larger[length - 1] ^= 1;' Buffer/HtmlBuffer.cs
-sed -i 's/Iterations = 500/Replay = "82_GSendfAq2"/' Buffer/HtmlBuffer.test.cs
+sed -i 's/Iterations = 500/Replay = "82_GSendfAq2"/' Buffer/HtmlBuffer.source.test.cs
 reject Tests INLAY100
-grep -Eq 'HtmlBuffer[.]test[.]cs[(][0-9]+.*INLAY100' build.log || { cat build.log; exit 1; }
+grep -Eq 'HtmlBuffer[.]source[.]test[.]cs[(][0-9]+.*INLAY100' build.log || { cat build.log; exit 1; }
 grep 'INLAY100' build.log | grep -F '82_GSendfAq2' || { cat build.log; exit 1; }
 
 cat > Tests/Failures.cs <<'CS'

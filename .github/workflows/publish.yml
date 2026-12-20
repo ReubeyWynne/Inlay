@@ -62,8 +62,8 @@ jobs:
             exit 1
           fi
           files=(packages/*.nupkg)
-          test "${#files[@]}" -eq 4
-          for name in Build Static Compilation CsCheck; do
+          test "${#files[@]}" -eq 5
+          for name in Cli Build Static Compilation CsCheck; do
             test -s "packages/Inlay.$name.$version.nupkg"
           done
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
