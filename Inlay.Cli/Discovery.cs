@@ -80,7 +80,14 @@ internal static class Discovery
             for (var type = attribute.AttributeClass; type != null; type = type.BaseType)
             {
                 var name = type.ToDisplayString();
-                test |= framework == "xunit" ? name is "Xunit.FactAttribute" or "Xunit.TheoryAttribute" : name == "TUnit.Core.TestAttribute";
+                test |= framework switch
+                {
+                    "xunit" => name is "Xunit.FactAttribute" or "Xunit.TheoryAttribute",
+                    "nunit" => name is "NUnit.Framework.TestAttribute" or "NUnit.Framework.TestCaseAttribute"
+                        or "NUnit.Framework.TestCaseSourceAttribute" or "NUnit.Framework.TheoryAttribute",
+                    "tunit" => name == "TUnit.Core.TestAttribute",
+                    _ => false
+                };
                 property |= name == "Inlay.ForAllAttribute";
             }
         return !test ? null : property ? "property" : "example";

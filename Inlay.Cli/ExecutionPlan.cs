@@ -53,6 +53,13 @@ internal sealed record ExecutionPlan(Step[] Steps)
             yield break;
         }
 
+        if (framework == "nunit")
+        {
+            var methods = checks.Select(c => $"FullyQualifiedName={c.Type}.{c.Method}").Distinct();
+            yield return ["--filter", string.Join("|", methods)];
+            yield break;
+        }
+
         foreach (var fixture in checks.GroupBy(c => c.Type))
         {
             var split = fixture.Key.LastIndexOf('.');

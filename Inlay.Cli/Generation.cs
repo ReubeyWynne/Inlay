@@ -62,8 +62,8 @@ internal static class Generation
         var name = owner.Name + suffix;
         var path = Path.Combine(output, name, name + ".csproj");
         framework = framework.Trim().ToLowerInvariant();
-        if (mode != Mode.Contract && framework is not ("xunit" or "tunit"))
-            throw new InvalidOperationException($"{owner.Path} uses unsupported test framework '{framework}'. Choose xunit or tunit.");
+        if (mode != Mode.Contract && framework is not ("xunit" or "tunit" or "nunit"))
+            throw new InvalidOperationException($"{owner.Path} uses unsupported test framework '{framework}'. Choose xunit, tunit or nunit.");
         return new Runner(owner, mode, framework, path, files);
     }
 
@@ -124,6 +124,15 @@ internal static class Generation
         if (runner.Framework == "xunit")
         {
             items.Add(Package("xunit.v3", owner.Get("InlayXunitVersion", "4.0.3")), Include("Using", "Xunit"));
+            return;
+        }
+
+        if (runner.Framework == "nunit")
+        {
+            props.Add(new XElement("EnableNUnitRunner", true));
+            items.Add(Package("NUnit", owner.Get("InlayNUnitVersion", "4.4.0")),
+                Package("NUnit3TestAdapter", owner.Get("InlayNUnitAdapterVersion", "6.3.1")),
+                Include("Using", "NUnit.Framework"));
             return;
         }
 

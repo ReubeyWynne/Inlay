@@ -87,7 +87,7 @@ internal static class WorkspaceLoader
     private static Evaluation Evaluate(string root, string project, string configuration, string? framework)
     {
         List<string> args = ["msbuild", project, "-nologo", $"-p:Configuration={configuration}",
-            "-getProperty:TargetFramework,TargetFrameworks,InlayProject,InlayBuildImported,InlayTestFramework,InlaySourceTestFramework,InlayTUnitVersion,InlayXunitVersion,InlayNUnitVersion,DefineConstants,LangVersion,RootNamespace",
+            "-getProperty:TargetFramework,TargetFrameworks,InlayProject,InlayBuildImported,InlayTestFramework,InlaySourceTestFramework,InlayTUnitVersion,InlayXunitVersion,InlayNUnitVersion,InlayNUnitAdapterVersion,DefineConstants,LangVersion,RootNamespace",
             "-getItem:Compile,None,Content,InlayCompanion,PackageReference,PackageVersion,TestReference,TestPackageReference,TestSupport,TestImport,FrameworkReference,ProjectReference,Using"];
 
         Evaluation Query()

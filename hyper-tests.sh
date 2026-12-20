@@ -53,9 +53,9 @@ core.write('Hyper/Hyper.csproj')
 ui.write('Hyper.UI/Hyper.UI.csproj')
 PY
 dotnet tool restore
-dotnet inlay doctor
-dotnet inlay test
-dotnet inlay inspect Kit.DataGrid --project Hyper.UI --json > grid.json
+time dotnet inlay doctor
+time dotnet inlay test
+time dotnet inlay inspect Kit.DataGrid --project Hyper.UI --json > grid.json
 python3 -c 'import json; c=json.load(open("grid.json")); print([x["method"] for x in c]); assert any(x["file"].endswith("Pager.test.cs") for x in c)'
-dotnet inlay test Kit.DataGrid --project Hyper.UI --no-build
-dotnet inlay test Hyper.Patch.Combine --project Hyper --no-build
+time dotnet inlay test Kit.DataGrid --project Hyper.UI --no-build
+time dotnet inlay test Hyper.Patch.Combine --project Hyper --no-build
