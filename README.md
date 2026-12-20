@@ -62,25 +62,37 @@ Commit the tool manifest. From a fresh checkout run the following commands.
 ```sh
 dotnet tool restore
 dotnet inlay inspect Slug
-dotnet inlay test --subject Slug.Create
+dotnet inlay test Slug.Create
 dotnet inlay test
 ```
 
 Use `dotnet inlay generate` to create `obj/inlay/Verification.slnx` for your editor. Regenerate after adding files. The original solution omits the generated projects. The full test command regenerates them and runs the solution, including existing test projects. `dotnet inlay verify` builds contracts and runs generated suites with TRX diagnostics for source companions.
 
-Inspection matches filenames, test names and identifiers with Roslyn syntax. It does not resolve overloads or follow indirect calls. A subject filter builds all contracts and runs matching tests. TUnit selects by method name, so identical names in other fixtures can run too. A missing subject returns a nonzero exit code.
+## The 0.3 development CLI selects production symbols.
 
-## Configure test dependencies in MSBuild.
+The commands here describe the development build. Run `bash build.sh` and install the local tool from `packages` in a clean NuGet cache when testing unpublished changes. The published 0.2 tool still uses `--subject`.
 
-This preview supports one root `.slnx` and one single-target C# project that references Inlay.Build directly. The CLI evaluates the project with MSBuild in Release mode. Apply the same exclusions to other projects that host tests through `Directory.Build.props`.
-
-```xml
-<Project>
-  <PropertyGroup>
-    <DefaultItemExcludes>$(DefaultItemExcludes);**/*.test.cs;**/*.contract.cs</DefaultItemExcludes>
-  </PropertyGroup>
-</Project>
+```sh
+dotnet inlay doctor
+dotnet inlay inspect Slug.Create --json
+dotnet inlay test Slug.Create --dry-run --json
+dotnet inlay test Slug.Create --no-build
+dotnet inlay test --project Catalog -- --filter-trait Category=Integration
 ```
+
+Roslyn resolves direct references in a check. A matching companion filename associates the whole file with its type. A member query selects checks that reference that member. Supply a qualified name to disambiguate types or a Roslyn documentation ID to select one overload. A member name includes all its overloads.
+
+Use `[Verifies(typeof(Slug), nameof(Slug.Create))]` on a fixture or method when a helper hides the call. Inspection lists declarations and their locations. A theory can produce multiple cases at runtime. A contract compiles with its entire consumer project.
+
+Inspection and planning can generate projects and restore packages. A dry run prints the commands without running a build or tests. Use `--no-build` only after building the same configuration. Arguments following `--` go directly to the selected runners. Scope framework-specific options to a compatible runner.
+
+## Each production project can own its tests.
+
+Reference Inlay.Build privately in each owning project. Remove any solution-wide `DefaultItemExcludes` entries for companions. Inlay.Build collects companions before removing them from production compilation. Use `--solution` to select a .slnx file, `--configuration` to override Release and `--framework` to select a target for multi-target projects.
+
+`InlayTestFramework` sets the default framework for both modes. `InlaySourceTestFramework` overrides the source framework. Without either property, assembly tests use xUnit and source tests use TUnit. Both frameworks manage their own fixtures and infrastructure.
+
+`doctor` reports unclaimed MSBuild items (INLAY201), production leaks (INLAY202), test methods in support files (INLAY204) and conflicting owners (INLAY209). Files excluded from all evaluated items are invisible.
 
 Declare optional dependencies in the project that references Inlay.Build. Paths resolve relative to that project.
 
@@ -94,7 +106,7 @@ Declare optional dependencies in the project that references Inlay.Build. Paths 
 </ItemGroup>
 ```
 
-The xUnit project uses test references, support files and test packages. Contracts receive the production reference and analyser projects. Use `Scope="source"` for source-only test packages. The source runner imports each TestImport for shared resources and settings. Inlay already copies framework references, so exclude them from shared imports. Keep source companions in the owning directory. Set InlayXunitVersion or InlayTUnitVersion to override the framework versions.
+The assembly runner uses test references, support files and test packages. Contracts receive the production reference and analyser projects. Use `Scope="source"` for source-only test packages, support files and references. The source runner imports each TestImport for shared resources and settings. Inlay already copies framework references, so exclude them from shared imports. Keep source companions in the owning directory. Set InlayXunitVersion or InlayTUnitVersion to override the framework versions.
 
 ## Migrate from 0.1.
 
