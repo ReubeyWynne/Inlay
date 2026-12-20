@@ -1,0 +1,65 @@
+namespace Inlay.Cli;
+
+internal sealed record Step(string[] Arguments);
+internal sealed record ExecutionPlan(Step[] Steps)
+{
+    public static ExecutionPlan Create(Command command, Runner[] runners, Check[]? selection, string solution)
+    {
+        var steps = new List<Step>();
+        void Build(string target, bool verify = false)
+        {
+            if (!command.NoBuild)
+                steps.Add(new(["build", target, "-c", command.Configuration, $"-p:VerifyOnBuild={verify}"]));
+        }
+
+        if (command.Verb == "test" && command.Project == null && selection == null)
+        {
+            Build(solution);
+            if (runners.Any(r => r.Mode != Mode.Contract))
+                steps.Add(new(["test", "--solution", solution, "-c", command.Configuration, "--no-build", .. Forward(command.Arguments)]));
+            return Finish();
+        }
+
+        bool verify = command.Verb == "verify";
+        if (verify) Build(solution, true);
+        foreach (var runner in runners)
+        {
+            var checks = selection?.Where(c => c.Runner == runner).ToArray();
+            if (checks is { Length: 0 }) continue;
+            if (!verify) Build(runner.Path);
+            if (runner.Mode == Mode.Contract || verify && runner.Mode == Mode.Source && runner.Framework == "tunit") continue;
+            foreach (var filter in Filters(runner.Framework, checks))
+                steps.Add(new(["test", "--project", runner.Path, "-c", command.Configuration, "--no-build",
+                    .. Forward([.. filter, .. command.Arguments])]));
+        }
+        return Finish();
+
+        ExecutionPlan Finish() => steps.Count > 0 ? new([.. steps])
+            : throw new InvalidOperationException("Selected contracts require compilation. Remove --no-build.");
+    }
+
+    static string[] Forward(string[] args) => args.Length == 0 ? [] : ["--", .. args];
+
+    static IEnumerable<string[]> Filters(string framework, Check[]? checks)
+    {
+        if (checks == null)
+        {
+            yield return [];
+            yield break;
+        }
+        if (framework == "xunit")
+        {
+            yield return ["--filter-method", .. checks.Select(c => $"{c.Type}.{c.Method}").Distinct()];
+            yield break;
+        }
+
+        foreach (var fixture in checks.GroupBy(c => c.Type))
+        {
+            var split = fixture.Key.LastIndexOf('.');
+            var ns = split < 0 ? "*" : fixture.Key[..split];
+            var methods = fixture.Select(c => c.Method).Distinct().ToArray();
+            var selector = methods.Length == 1 ? methods[0] : $"({string.Join("|", methods)})";
+            yield return ["--treenode-filter", $"/*/{ns}/{fixture.Key[(split + 1)..]}/{selector}"];
+        }
+    }
+}
