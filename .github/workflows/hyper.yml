@@ -1,4 +1,4 @@
-name: Hyper acceptance
+name: Consumer acceptance
 on: pull_request
 permissions:
   contents: read
@@ -29,3 +29,6 @@ jobs:
       - name: Configure the pinned consumer with two owners
         run: |
           bash hyper-tests.sh
+      - name: Exercise Wolverine through Alba and PostgreSQL
+        if: success() || failure()
+        run: bash acceptance/wolverine.sh

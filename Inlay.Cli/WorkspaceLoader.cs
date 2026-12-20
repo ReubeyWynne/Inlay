@@ -1,4 +1,4 @@
-using System.Text.Json;
+using Microsoft.Build.Evaluation;
 using System.Xml.Linq;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -26,9 +26,10 @@ internal static class WorkspaceLoader
         var claimed = new Dictionary<string, string>(Paths);
         string Relative(string path) => Path.GetRelativePath(root, path);
 
+        using var collection = new ProjectCollection();
         foreach (var project in projects)
         {
-            var evaluation = Evaluate(root, project, configuration, framework);
+            var evaluation = Evaluate(collection, root, project, configuration, framework);
             var properties = evaluation.Properties;
             if (properties["InlayProject"].Length > 0) continue;
 
@@ -72,7 +73,7 @@ internal static class WorkspaceLoader
         CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot().DescendantNodes()
             .OfType<MethodDeclarationSyntax>().SelectMany(m => m.AttributeLists).SelectMany(l => l.Attributes)
             .Any(a => a.Name.GetLastToken().ValueText is "Fact" or "FactAttribute" or "Theory" or "TheoryAttribute"
-                or "Test" or "TestAttribute" or "TestCase" or "TestCaseAttribute" or "ForAll" or "ForAllAttribute");
+                or "Test" or "TestAttribute" or "TestCase" or "TestCaseAttribute" or "TestCaseSource" or "TestCaseSourceAttribute" or "ForAll" or "ForAllAttribute");
 
     private sealed record Evaluation(Dictionary<string, string> Properties, Dictionary<string, Item[]> Items)
     {
@@ -84,19 +85,27 @@ internal static class WorkspaceLoader
         public string[] Files(string name) => Items[name].Select(item => item["FullPath"]).Order(Paths).ToArray();
     }
 
-    private static Evaluation Evaluate(string root, string project, string configuration, string? framework)
+    private static Evaluation Evaluate(ProjectCollection collection, string root, string project, string configuration, string? framework)
     {
-        List<string> args = ["msbuild", project, "-nologo", $"-p:Configuration={configuration}",
-            "-getProperty:TargetFramework,TargetFrameworks,InlayProject,InlayBuildImported,InlayTestFramework,InlaySourceTestFramework,InlayTUnitVersion,InlayXunitVersion,InlayNUnitVersion,InlayNUnitAdapterVersion,DefineConstants,LangVersion,RootNamespace",
-            "-getItem:Compile,None,Content,InlayCompanion,PackageReference,PackageVersion,TestReference,TestPackageReference,TestSupport,TestImport,FrameworkReference,ProjectReference,Using"];
+        Dictionary<string, string> globals = new() { ["Configuration"] = configuration };
+        string[] propertyNames = [
+            "TargetFramework", "TargetFrameworks", "InlayProject", "InlayBuildImported",
+            "InlayTestFramework", "InlaySourceTestFramework", "InlayTUnitVersion",
+            "InlayXunitVersion", "InlayNUnitVersion", "InlayNUnitAdapterVersion"
+        ];
+        string[] itemNames = [
+            "Compile", "None", "Content", "InlayCompanion", "PackageReference", "PackageVersion",
+            "TestReference", "TestPackageReference", "TestSupport", "TestImport", "FrameworkReference", "ProjectReference"
+        ];
 
         Evaluation Query()
         {
-            using var data = JsonDocument.Parse(Dotnet.Capture(root, [.. args]));
-            var properties = data.RootElement.GetProperty("Properties").Deserialize<Dictionary<string, string>>()!;
-            var items = data.RootElement.GetProperty("Items").EnumerateObject().ToDictionary(
-                group => group.Name, group => group.Value.EnumerateArray().Select(item =>
-                    new Item(item.Deserialize<Dictionary<string, string>>()!)).ToArray());
+            var evaluated = collection.LoadProject(project, globals, null);
+            var properties = propertyNames.ToDictionary(name => name, evaluated.GetPropertyValue);
+            var items = itemNames.ToDictionary(name => name, name => evaluated.GetItems(name)
+                .Where(i => name is not ("None" or "Content") || IsCompanion(i.EvaluatedInclude))
+                .Select(ReadItem).ToArray());
+            collection.UnloadProject(evaluated);
             return new Evaluation(properties, items);
         }
 
@@ -107,7 +116,7 @@ internal static class WorkspaceLoader
             var selected = framework ?? (options.Length == 1 ? options[0] : null);
             if (selected is null || !options.Contains(selected, StringComparer.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"Select --framework for {project} from {targets}.");
-            args.Add($"-p:TargetFramework={selected}");
+            globals["TargetFramework"] = selected;
             evaluation = Query();
         }
 
@@ -120,5 +129,16 @@ internal static class WorkspaceLoader
                 throw new InvalidOperationException($"Missing Inlay.Build targets in {project}. Check package versions and build assets.");
         }
         return evaluation;
+    }
+
+    static Item ReadItem(ProjectItem item)
+    {
+        Dictionary<string, string> metadata = new() { ["Identity"] = item.EvaluatedInclude };
+        if (item.ItemType is not ("PackageReference" or "PackageVersion" or "TestPackageReference" or "FrameworkReference"))
+            metadata["FullPath"] = item.GetMetadataValue("FullPath");
+        if (item.ItemType is not ("Compile" or "None" or "Content" or "InlayCompanion"))
+            foreach (var key in new[] { "Version", "VersionOverride", "OutputItemType", "ReferenceOutputAssembly", "Scope", "IsImplicitlyDefined" })
+                metadata[key] = item.GetMetadataValue(key);
+        return new Item(metadata);
     }
 }

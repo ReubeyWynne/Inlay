@@ -9,6 +9,7 @@ if (args is ["--help"] or ["-h"])
 }
 try
 {
+    MSBuildLocator.RegisterDefaults();
     return Execute(Command.Parse(args));
 }
 catch (Exception e)
@@ -52,7 +53,6 @@ static int Execute(Command command)
         if (!command.NoBuild)
             foreach (var runner in runners)
                 Dotnet.Capture(workspace.Root, "restore", runner.Path, $"-p:Configuration={command.Configuration}");
-        MSBuildLocator.RegisterDefaults();
         checks = Discovery.Find(workspace, runners, command.Subject);
         if (checks.Length == 0) throw new InvalidOperationException("No matching checks.");
         if (command.Verb == "inspect")
