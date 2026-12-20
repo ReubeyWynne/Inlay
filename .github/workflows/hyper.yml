@@ -3,7 +3,11 @@ on: pull_request
 permissions:
   contents: read
 jobs:
-  hyper:
+  consumer:
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [hyper, wolverine]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -21,14 +25,15 @@ jobs:
           done
           echo "VERSION=$(dotnet msbuild Inlay.Build/Inlay.Build.csproj -getProperty:Version)" >> "$GITHUB_ENV"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: matrix.fixture == 'hyper'
         with:
           repository: ReubeyWynne/hyperwidgets
           ref: b737adc17b288e111ae77bbe4590a5e16334109c
           path: consumer
           persist-credentials: false
       - name: Configure the pinned consumer with two owners
-        run: |
-          bash hyper-tests.sh
+        if: matrix.fixture == 'hyper'
+        run: bash hyper-tests.sh
       - name: Exercise Wolverine through Alba and PostgreSQL
-        if: success() || failure()
+        if: matrix.fixture == 'wolverine'
         run: bash acceptance/wolverine.sh

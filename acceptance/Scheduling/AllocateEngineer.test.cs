@@ -47,7 +47,7 @@ public sealed class AllocationTests(SchedulingFixture app) : IClassFixture<Sched
         });
 
         await using var query = app.Host.Services.GetRequiredService<IDocumentStore>().QuerySession();
-        var saved = await query.LoadAsync<Allocation>(command.JobId);
+        var saved = await query.LoadAsync<Allocation>(command.JobId, TestContext.Current.CancellationToken);
         Assert.Equal(new Allocation(command.JobId, "Ada"), saved);
     }
 
