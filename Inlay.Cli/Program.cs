@@ -48,9 +48,6 @@ static int Execute(Command command)
     Check[]? checks = null;
     if (command.Subject != null || command.Verb == "inspect")
     {
-        if (!command.NoBuild)
-            foreach (var runner in runners)
-                Dotnet.Capture(workspace.Root, "restore", runner.Path, $"-p:Configuration={command.Configuration}");
         checks = Discovery.Find(workspace, runners, command.Subject, command.NoBuild);
         if (checks.Length == 0) throw new InvalidOperationException("No matching checks.");
         if (command.Verb == "inspect")

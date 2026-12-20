@@ -16,9 +16,15 @@ internal static class Discovery
             foreach (var owner in runners.Select(r => r.Owner).Distinct())
                 if (!session.CurrentSolution.Projects.Any(p => p.FilePath == owner.Path))
                     session.OpenProjectAsync(owner.Path).GetAwaiter().GetResult();
+            foreach (var runner in runners)
+                session.OpenProjectAsync(runner.Path).GetAwaiter().GetResult();
         }
-        foreach (var runner in runners)
-            session.OpenProjectAsync(runner.Path).GetAwaiter().GetResult();
+        else
+        {
+            var solution = Generation.DiscoverySolution(workspace, runners);
+            Dotnet.Capture(workspace.Root, "restore", solution, $"-p:Configuration={workspace.Configuration}");
+            session.OpenSolutionAsync(solution).GetAwaiter().GetResult();
+        }
 
         var errors = session.Diagnostics.Where(d => d.Kind == WorkspaceDiagnosticKind.Failure).ToArray();
         if (errors.Length > 0)
