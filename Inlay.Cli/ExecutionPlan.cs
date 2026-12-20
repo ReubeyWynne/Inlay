@@ -17,7 +17,7 @@ internal sealed record ExecutionPlan(Step[] Steps)
             Build(solution);
             if (runners.Any(r => r.Mode != Mode.Contract))
                 steps.Add(new(["test", "--solution", solution, "-c", command.Configuration, "--no-build", .. Forward(command.Arguments)]));
-            return new([.. steps]);
+            return Finish();
         }
 
         bool verify = command.Verb == "verify";
@@ -28,26 +28,38 @@ internal sealed record ExecutionPlan(Step[] Steps)
             if (checks is { Length: 0 }) continue;
             if (!verify) Build(runner.Path);
             if (runner.Mode == Mode.Contract || verify && runner.Mode == Mode.Source && runner.Framework == "tunit") continue;
-            var filter = checks == null ? [] : Filter(runner.Framework, checks);
-            steps.Add(new(["test", "--project", runner.Path, "-c", command.Configuration, "--no-build",
-                .. Forward([.. filter, .. command.Arguments])]));
+            foreach (var filter in Filters(runner.Framework, checks))
+                steps.Add(new(["test", "--project", runner.Path, "-c", command.Configuration, "--no-build",
+                    .. Forward([.. filter, .. command.Arguments])]));
         }
-        return new([.. steps]);
+        return Finish();
+
+        ExecutionPlan Finish() => steps.Count > 0 ? new([.. steps])
+            : throw new InvalidOperationException("Selected contracts require compilation. Remove --no-build.");
     }
 
     static string[] Forward(string[] args) => args.Length == 0 ? [] : ["--", .. args];
 
-    static string[] Filter(string framework, Check[] checks)
+    static IEnumerable<string[]> Filters(string framework, Check[]? checks)
     {
-        if (framework == "xunit")
-            return ["--filter-method", .. checks.Select(c => $"{c.Type}.{c.Method}").Distinct()];
-
-        var paths = checks.Select(c =>
+        if (checks == null)
         {
-            var split = c.Type.LastIndexOf('.');
-            var ns = split < 0 ? "*" : c.Type[..split];
-            return $"/*/{ns}/{c.Type[(split + 1)..]}/{c.Method}";
-        }).Distinct().ToArray();
-        return ["--treenode-filter", paths.Length == 1 ? paths[0] : string.Join("|", paths.Select(p => $"({p})"))];
+            yield return [];
+            yield break;
+        }
+        if (framework == "xunit")
+        {
+            yield return ["--filter-method", .. checks.Select(c => $"{c.Type}.{c.Method}").Distinct()];
+            yield break;
+        }
+
+        foreach (var fixture in checks.GroupBy(c => c.Type))
+        {
+            var split = fixture.Key.LastIndexOf('.');
+            var ns = split < 0 ? "*" : fixture.Key[..split];
+            var methods = fixture.Select(c => c.Method).Distinct().ToArray();
+            var selector = methods.Length == 1 ? methods[0] : $"({string.Join("|", methods)})";
+            yield return ["--treenode-filter", $"/*/{ns}/{fixture.Key[(split + 1)..]}/{selector}"];
+        }
     }
 }

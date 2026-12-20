@@ -73,7 +73,21 @@ dotnet inlay test Counter.Value
 sed -i 's/ReadsValue() { throw new Exception(); }/ReadsValue() { }/' Other/Counter.test.cs
 sed -i 's/Assert.NotNull(new object())/throw new Exception("unexpected example")/' Buffer/Slug.test.cs
 dotnet inlay test Slug.Id
-dotnet inlay test HtmlBuffer.AppendUtf8
+dotnet inlay test HtmlBuffer --no-build
+dotnet inlay test HtmlBuffer.AppendUtf8 --no-build
+echo 'public class Late { [Fact] public void Example() {} }' > Other/Late.test.cs
+if dotnet inlay test --no-build > stale.log 2>&1; then exit 1; fi
+grep -F 'stale project' stale.log
+rm Other/Late.test.cs
+echo 'namespace Duplicate; public class Slug { public static string Id() => ""; }' > Other/Slug.cs
+if dotnet inlay inspect Slug.Id > ambiguous.log 2>&1; then exit 1; fi
+grep -F 'Ambiguous subject' ambiguous.log
+rm Other/Slug.cs
+echo 'public class Misplaced { [Fact] public void Example() {} }' > Support.cs
+sed -i '/<ItemGroup>/a\    <TestSupport Include="../Support.cs" />' Other/Other.csproj
+if dotnet inlay doctor --json > doctor.json; then exit 1; fi
+grep INLAY204 doctor.json
+sed -i '/<TestSupport/d' Other/Other.csproj
 if dotnet inlay test MissingSubject; then exit 1; fi
 echo 'public class Broken { Hyper.HtmlBuffer value; }' > Buffer/Slug.contract.cs
 if dotnet inlay test > failed.log 2>&1; then exit 1; fi

@@ -28,7 +28,13 @@ internal static class Generation
         if (collision != null)
             throw new InvalidOperationException($"Duplicate runner {collision.Key} for {string.Join(", ", collision.Select(r => r.Owner.Path))}.");
 
-        if (!write) return runners;
+        if (!write)
+        {
+            foreach (var runner in runners)
+                if (!File.Exists(runner.Path) || File.ReadAllText(runner.Path) != Project(runner).ToString())
+                    throw new InvalidOperationException($"Missing or stale project {runner.Path}. Run dotnet inlay test before --no-build.");
+            return runners;
+        }
 
         Save(VerifiesSource, Path.Combine(output, "Verifies.g.cs"));
         foreach (var runner in runners)

@@ -43,7 +43,7 @@ static int Execute(Command command)
         Console.WriteLine(solution);
         return 0;
     }
-    if (command.NoBuild && (!File.Exists(solution) || runners.Any(r => !File.Exists(r.Path))))
+    if (command.NoBuild && !File.Exists(solution))
         throw new InvalidOperationException("Missing generated projects. Run dotnet inlay test before --no-build.");
 
     Check[]? checks = null;
