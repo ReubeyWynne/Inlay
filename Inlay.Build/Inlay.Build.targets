@@ -1,14 +1,16 @@
 <Project>
-  <ItemGroup Condition="'$(InlayProject)' == ''">
-    <Compile Remove="**/*.test.cs;**/*.contract.cs"/>
+  <PropertyGroup>
+    <InlayBuildImported>true</InlayBuildImported>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(InlayProject)' == '' and '$(InlayGenerated)' != 'true'">
+    <InlayCompanion Include="**/*.test.cs;**/*.contract.cs" Exclude="**/bin/**;**/obj/**;$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder)"/>
+    <Compile Remove="@(InlayCompanion)"/>
   </ItemGroup>
   <PropertyGroup Condition="'$(InlayProject)' != ''">
     <DefineConstants>$(DefineConstants);TEST</DefineConstants>
     <_InlayRoot>$([System.IO.Path]::GetDirectoryName($([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(InlayProject)'))))</_InlayRoot>
-    <EnableTUnitSourceGeneration>false</EnableTUnitSourceGeneration>
-    <TUnitReflectionScanner>true</TUnitReflectionScanner>
   </PropertyGroup>
-  <ItemGroup Condition="'$(InlayProject)' != ''">
+  <ItemGroup Condition="'$(InlayProject)' != '' and '$(InlayGenerated)' != 'true'">
     <Compile Include="$(_InlayRoot)/**/*.cs" Exclude="$(_InlayRoot)/**/obj/**;$(_InlayRoot)/**/bin/**;$(_InlayRoot)/**/*.test.cs;$(_InlayRoot)/**/*.contract.cs" Link="Source/%(RecursiveDir)%(Filename)%(Extension)"/>
     <Compile Include="$(_InlayRoot)/**/*.source.test.cs" Exclude="$(_InlayRoot)/**/obj/**;$(_InlayRoot)/**/bin/**" Link="Source/%(RecursiveDir)%(Filename)%(Extension)"/>
   </ItemGroup>
@@ -58,7 +60,7 @@
       ]]></Code>
     </Task>
   </UsingTask>
-  <Target Name="InlayVerify" AfterTargets="Build" Condition="'$(VerifyOnBuild)' == 'true' and '$(InlayProject)' != '' and '$(DesignTimeBuild)' != 'true'">
+  <Target Name="InlayVerify" AfterTargets="Build" Condition="'$(VerifyOnBuild)' == 'true' and '$(InlayProject)' != '' and '$(TUnitReflectionScanner)' == 'true' and '$(DesignTimeBuild)' != 'true'">
     <PropertyGroup>
       <_InlayResults>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'inlay'))</_InlayResults>
     </PropertyGroup>

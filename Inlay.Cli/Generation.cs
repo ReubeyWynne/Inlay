@@ -1,0 +1,161 @@
+using System.Xml.Linq;
+
+namespace Inlay.Cli;
+
+internal static class Generation
+{
+    internal const string VerifiesSource = """
+        #nullable enable
+        global using Inlay;
+
+        namespace Inlay
+        {
+            [System.AttributeUsage(System.AttributeTargets.Class | System.AttributeTargets.Method, AllowMultiple = true)]
+            internal sealed class VerifiesAttribute : System.Attribute
+            {
+                public VerifiesAttribute(System.Type type, string? member = null) { }
+            }
+        }
+        """;
+
+    public static Runner[] Create(Workspace workspace, bool write)
+    {
+        var output = Path.Combine(workspace.Root, "obj", "inlay");
+        var runners = workspace.Owners.SelectMany(owner => owner.Companions.GroupBy(CompilationMode)
+            .Select(group => CreateRunner(output, owner, group.Key, group.ToArray()))).ToArray();
+
+        var collision = runners.GroupBy(r => r.Path, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
+        if (collision != null)
+            throw new InvalidOperationException($"Duplicate runner {collision.Key} for {string.Join(", ", collision.Select(r => r.Owner.Path))}.");
+
+        if (!write) return runners;
+
+        Save(VerifiesSource, Path.Combine(output, "Verifies.g.cs"));
+        foreach (var runner in runners)
+            Save(Project(runner).ToString(), runner.Path);
+
+        var projects = workspace.Projects.Concat(runners.Select(r => r.Path));
+        var solution = new XElement("Solution", projects.Select(path =>
+            new XElement("Project", new XAttribute("Path", Path.GetRelativePath(output, path).Replace('\\', '/')))));
+        Save(solution.ToString(), Path.Combine(output, "Verification.slnx"));
+        return runners;
+    }
+
+    static Mode CompilationMode(string file) =>
+        file.EndsWith(".source.test.cs", StringComparison.OrdinalIgnoreCase) ? Mode.Source :
+        file.EndsWith(".contract.cs", StringComparison.OrdinalIgnoreCase) ? Mode.Contract : Mode.Assembly;
+
+    static Runner CreateRunner(string output, Owner owner, Mode mode, string[] files)
+    {
+        var (suffix, framework) = mode switch
+        {
+            Mode.Contract => (".Contracts", "contract"),
+            Mode.Source => (".Tests.Inlay", owner.Get("InlaySourceTestFramework", owner.Get("InlayTestFramework", "tunit"))),
+            _ => (".Tests", owner.Get("InlayTestFramework", "xunit"))
+        };
+        var name = owner.Name + suffix;
+        var path = Path.Combine(output, name, name + ".csproj");
+        framework = framework.Trim().ToLowerInvariant();
+        if (mode != Mode.Contract && framework is not ("xunit" or "tunit"))
+            throw new InvalidOperationException($"{owner.Path} uses unsupported test framework '{framework}'. Choose xunit or tunit.");
+        return new Runner(owner, mode, framework, path, files);
+    }
+
+    static XElement Project(Runner runner)
+    {
+        var owner = runner.Owner;
+        var source = runner.Mode == Mode.Source;
+        var contract = runner.Mode == Mode.Contract;
+        var props = new XElement("PropertyGroup",
+            new XElement("InlayGenerated", true),
+            new XElement("TargetFramework", owner.Tfm),
+            new XElement("EnableDefaultCompileItems", false),
+            new XElement("IsPackable", false),
+            new XElement("OutputType", contract ? "Library" : "Exe"));
+        var reference = Include("ProjectReference", owner.Path);
+        var items = new XElement("ItemGroup", reference, Include("Compile", "../Verifies.g.cs"),
+            runner.Files.Select(file => Include("Compile", file)));
+        var project = new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"), props, items);
+        foreach (var framework in owner.Get("FrameworkReference"))
+            if (framework["IsImplicitlyDefined"] != "true" && framework["Identity"] != "Microsoft.NETCore.App")
+                items.Add(Include("FrameworkReference", framework["Identity"]));
+
+        if (source)
+        {
+            props.Add(new XElement("InlayProject", owner.Path));
+            reference.SetAttributeValue("ReferenceOutputAssembly", false);
+            items.Add(owner.Production.Select(file => Include("Compile", file)));
+            items.Add(Package("Inlay.Build", owner.Version), Package("Inlay.Static", owner.Version),
+                Package("Inlay.Compilation", owner.Version));
+            foreach (var dependency in owner.Get("ProjectReference"))
+                items.Add(ProjectReference(dependency, false));
+            foreach (var dependency in owner.Get("PackageReference"))
+                if (dependency["IsImplicitlyDefined"] != "true" && !dependency["Identity"].StartsWith("Inlay.", StringComparison.OrdinalIgnoreCase))
+                    items.Add(Package(dependency["Identity"], dependency["Version"]));
+            foreach (var import in owner.Get("TestImport"))
+                project.Add(new XElement("Import", new XAttribute("Project", import["FullPath"])));
+        }
+
+        bool InScope(Item item) => string.Equals(item["Scope"], "source", StringComparison.OrdinalIgnoreCase) == source;
+        foreach (var dependency in owner.Get("TestReference").Where(InScope))
+            if (!contract || dependency["OutputItemType"] == "Analyzer")
+                items.Add(ProjectReference(dependency, contract));
+
+        if (!contract)
+        {
+            AddFramework(runner, props, items);
+            foreach (var support in owner.Get("TestSupport").Where(InScope))
+                items.Add(Include("Compile", support["FullPath"]));
+            foreach (var dependency in owner.Get("TestPackageReference").Where(InScope))
+                items.Add(Package(dependency["Identity"], dependency["Version"]));
+        }
+        return project;
+    }
+
+    static void AddFramework(Runner runner, XElement props, XElement items)
+    {
+        var owner = runner.Owner;
+        if (runner.Framework == "xunit")
+        {
+            items.Add(Package("xunit.v3", owner.Get("InlayXunitVersion", "4.0.3")), Include("Using", "Xunit"));
+            return;
+        }
+
+        var assembly = Path.GetFileNameWithoutExtension(runner.Path);
+        props.Add(new XElement("TUnitReflectionScanner", true),
+            new XElement("EnableTUnitSourceGeneration", false),
+            new XElement("StartupObject", assembly + ".MicrosoftTestingPlatformEntryPoint"));
+        items.Add(Package("TUnit", owner.Get("InlayTUnitVersion", "1.95.7")), Include("Using", "TUnit.Core"),
+            Package("Inlay.CsCheck", owner.Version));
+    }
+
+    static XElement ProjectReference(Item dependency, bool contract)
+    {
+        var reference = Include("ProjectReference", dependency["FullPath"]);
+        if (dependency["OutputItemType"] == "Analyzer")
+        {
+            reference.SetAttributeValue("OutputItemType", "Analyzer");
+            reference.SetAttributeValue("ReferenceOutputAssembly", !contract && dependency["ReferenceOutputAssembly"] != "false");
+        }
+        else if (dependency["ReferenceOutputAssembly"] == "false")
+            reference.SetAttributeValue("ReferenceOutputAssembly", false);
+        return reference;
+    }
+
+    static XElement Include(string type, string path) => new(type, new XAttribute("Include", path));
+
+    static XElement Package(string id, string version)
+    {
+        var package = Include("PackageReference", id);
+        if (version.Length > 0) package.SetAttributeValue("Version", version);
+        package.SetAttributeValue("PrivateAssets", "all");
+        return package;
+    }
+
+    static void Save(string content, string path)
+    {
+        if (File.Exists(path) && File.ReadAllText(path) == content) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content);
+    }
+}
