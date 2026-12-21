@@ -10,20 +10,39 @@ using Testcontainers.PostgreSql;
 using Xunit;
 using Form = System.Collections.Generic.Dictionary<string, string>;
 
-public class ProgramTests
+public sealed class ShiftlineFixture : WebApplicationFactory<Board>, IAsyncLifetime
+{
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+
+    public async ValueTask InitializeAsync()
+    {
+        ClientOptions.AllowAutoRedirect = false;
+        await postgres.StartAsync(TestContext.Current.CancellationToken);
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder) =>
+        builder.UseSetting("ConnectionStrings:Plans", postgres.GetConnectionString())
+            .UseSetting("Logging:LogLevel:Default", "Critical");
+
+    protected override void ConfigureClient(HttpClient client)
+    {
+        base.ConfigureClient(client);
+        client.DefaultRequestHeaders.Add("Origin", client.BaseAddress!.GetLeftPart(System.UriPartial.Authority));
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        try { await base.DisposeAsync(); }
+        finally { await postgres.DisposeAsync(); }
+    }
+}
+
+public class ProgramTests(ShiftlineFixture app) : IClassFixture<ShiftlineFixture>
 {
     [Fact]
     public async Task ConcurrentTransfersCommitOnceOnNewAndExistingWeeks()
     {
-        await using var postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
-        await postgres.StartAsync(TestContext.Current.CancellationToken);
-        await using var factory = new WebApplicationFactory<Board>();
-        await using var app = factory.WithWebHostBuilder(builder =>
-            builder.UseSetting("ConnectionStrings:Plans", postgres.GetConnectionString())
-                .UseSetting("Logging:LogLevel:Default", "Critical"));
-        using var client = app.CreateClient(new() { AllowAutoRedirect = false });
-        client.DefaultRequestHeaders.Add("Origin", "http://localhost");
-
+        using var client = app.CreateClient();
         await ExerciseTransfer(client, 0);
         await ExerciseTransfer(client, 3);
     }
