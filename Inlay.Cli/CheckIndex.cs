@@ -19,6 +19,20 @@ internal sealed record CheckIndex(Subject[] Subjects, IndexedCheck[] Checks)
         return new(subjects.OrderBy(pair => pair.Value).Select(pair => pair.Key).ToArray(), [.. checks]);
     }
 
+    public CheckIndex WithExternal(Runner[] runners)
+    {
+        var external = runners.Where(r => r.Mode == Mode.External).Select(r =>
+        {
+            var item = r.Owner.Get("InlayTest").Single(i => i["FullPath"] == r.Path);
+            var ids = Resolve(item["Verifies"], [r]);
+            var parents = ids.Select(i => Subjects[i].Type).ToHashSet();
+            ids.UnionWith(Subjects.Index().Where(s => s.Item.Project == r.Owner.Path && parents.Contains(s.Item.Id))
+                .Select(s => s.Index));
+            return new IndexedCheck(r.Path, r.Owner.Name, Path.GetFileName(r.Path), r.Path, 1, "file", [.. ids]);
+        });
+        return this with { Checks = [.. Checks, .. external] };
+    }
+
     public Check[] Select(Runner[] runners, string? subject)
     {
         var byPath = runners.ToDictionary(r => r.Path);

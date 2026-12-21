@@ -42,7 +42,9 @@ internal static class Generation
             Ensure(Project(runner).ToString(), runner.Path, write);
         }
 
-        return runners;
+        var external = workspace.Owners.SelectMany(owner => owner.Get("InlayTest")
+            .Select(test => new Runner(owner, Mode.External, test["Framework"], test["FullPath"], [])));
+        return [.. runners, .. external];
     }
 
     static void Ensure(string content, string path, bool write)
@@ -60,7 +62,7 @@ internal static class Generation
         var owners = runners.Select(r => r.Owner).Distinct().ToArray();
         var name = owners.Length == 1 ? owners[0].Name + ".Tests" : "All";
         var path = Path.Combine(directory, name + ".slnx");
-        var projects = owners.Select(o => o.Path).Concat(runners.Select(r => r.Path));
+        var projects = owners.Select(o => o.Path).Concat(runners.Where(r => r.Mode != Mode.External).Select(r => r.Path));
         Ensure(Solution(directory, projects), path, write: true);
         return path;
     }

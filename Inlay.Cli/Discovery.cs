@@ -30,6 +30,6 @@ internal static class Discovery
         }
 
         var data = CheckDiscovery.Collect(symbols, compilations);
-        return new(data.Subjects, data.Checks);
+        return new CheckIndex(data.Subjects, data.Checks).WithExternal(runners);
     }
 }

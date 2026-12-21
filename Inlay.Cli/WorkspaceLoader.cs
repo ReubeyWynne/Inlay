@@ -48,7 +48,14 @@ internal static class WorkspaceLoader
                 ?? throw new InvalidOperationException($"Cannot resolve the Inlay.Build version for {project}.");
 
             var companions = evaluation.Files("InlayCompanion");
-            foreach (var file in companions)
+            foreach (var test in evaluation.Items["InlayTest"])
+            {
+                var path = test["FullPath"];
+                if (!File.Exists(path) || test["Framework"] is not ("node" or "vitest") ||
+                    string.IsNullOrWhiteSpace(test["Verifies"]))
+                    diagnostics.Add($"INLAY212 {Relative(path)} requires an existing file, Framework (node or vitest) and Verifies.");
+            }
+            foreach (var file in companions.Concat(evaluation.Files("InlayTest")))
                 if (!claimed.TryAdd(file, project))
                     diagnostics.Add($"INLAY209 {Relative(file)} belongs to both {Relative(claimed[file])} and {Relative(project)}.");
 
@@ -96,7 +103,7 @@ internal static class WorkspaceLoader
             "InlayXunitVersion", "InlayNUnitVersion", "InlayNUnitAdapterVersion"
         ];
         string[] itemNames = [
-            "Compile", "None", "Content", "InlayCompanion", "PackageReference", "PackageVersion",
+            "Compile", "None", "Content", "InlayCompanion", "InlayTest", "PackageReference", "PackageVersion",
             "TestReference", "TestPackageReference", "TestSupport", "TestImport", "FrameworkReference", "ProjectReference"
         ];
 
@@ -142,6 +149,11 @@ internal static class WorkspaceLoader
         if (item.ItemType is not ("Compile" or "None" or "Content" or "InlayCompanion"))
             foreach (var key in new[] { "Version", "VersionOverride", "OutputItemType", "ReferenceOutputAssembly", "Scope", "IsImplicitlyDefined" })
                 metadata[key] = item.GetMetadataValue(key);
+        if (item.ItemType == "InlayTest")
+        {
+            metadata["Framework"] = item.GetMetadataValue("Framework");
+            metadata["Verifies"] = item.GetMetadataValue("Verifies");
+        }
         return new Item(metadata);
     }
 }
