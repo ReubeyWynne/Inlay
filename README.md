@@ -97,7 +97,7 @@ Use `dotnet inlay generate` to create `obj/inlay/Verification.slnx` for your edi
 
 ## Explore tested behaviour
 
-These commands are available on the development branch. Run them from a solution directory after restoring the project and tool. The examples use Shiftline.
+Run these commands from a solution directory after restoring the project and tool. The examples use Shiftline.
 
 ```sh
 dotnet inlay describe --project Shiftline
