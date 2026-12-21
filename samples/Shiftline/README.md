@@ -27,12 +27,11 @@ Open http://localhost:5098. Use the Development launch profile for Wolverine run
 
 ```sh
 dotnet inlay verify
-python3 tests/smoke.py
 ```
 
 Run `dotnet inlay verify` to build and exercise the compiled board. The xUnit check renders the page with Hyper template verification and detailed layout errors enabled. After generation, `dotnet build obj/inlay/Verification.slnx -c Release -p:VerifyOnBuild=true` executes the same checks. Building the web project alone excludes test projects.
 
-The Python check needs the running app and a disposable database. It transfers one worker in the week of 3 February 2031, checks stale and invalid requests, and restores both counts in two edits. This advances the revision by three. Run it twice to exercise races on both new and existing streams. Set `SHIFTLINE_WEEK` to another Monday in YYYY-MM-DD format for a fresh week.
+The colocated `Program.test.cs` integration test requires Docker. Inlay starts the app in memory and Testcontainers provisions a disposable PostgreSQL instance. The test submits rendered forms twice against the same week to exercise concurrent transfers on new and existing streams, reject invalid and stale submissions, and verify persisted staffing counts. No running app or Compose database is required for verification.
 
 ## Design notes
 
