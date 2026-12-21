@@ -13,15 +13,34 @@ Keep C# tests beside their subjects. The local .NET tool generates test projects
 | `Slug.source.test.cs` | The runner recompiles the source with `TEST` defined for internal access. |
 | `Slug.contract.cs` | A separate consumer assembly compiles ordinary C# against the production DLL. |
 
-## Preview changes
+## What’s new in 0.3.0-preview.5
+
+- [Describe tested behaviour](#explore-tested-behaviour) in plain text, Markdown or versioned JSON. Use `explain` to trace a selection to a source line, companion file or explicit association.
+- [Review gaps](#review-static-gaps) and keep existing gaps in a baseline while CI checks new code.
+- [Record results](#record-a-verification-run) to see individual cases and identify stale runs.
+- [Choose checks](#select-checks-by-metadata-or-changes) by category, infrastructure profile or Git changes.
+
+### Upgrading from preview.4
+
+Run these commands from the directory containing your tool manifest. Replace `Catalog` with each production project that owns checks.
+
+```sh
+dotnet tool update Inlay.Cli --version 0.3.0-preview.5
+dotnet add Catalog package Inlay.Build --version 0.3.0-preview.5
+dotnet inlay test
+```
+
+The first run rebuilds the index for focused `--no-build` runs.
+
+### Earlier preview changes
 
 Both test modes now default to xUnit. Existing TUnit source companions need `<InlaySourceTestFramework>tunit</InlaySourceTestFramework>` when the assembly tests use xUnit. Teams using TUnit throughout can set `InlayTestFramework` once. Update Inlay.Build and Inlay.Cli together. INLAY213 means a generated runner cannot find the required verification targets.
 
 `dotnet inlay verify` runs each generated xUnit, NUnit and TUnit suite once during the verification build. The [Shiftline workforce planner](samples/Shiftline) demonstrates an assembly test that renders a Hyper page and reports invalid layout constraints during verification.
 
-## Try Inlay 0.3.0-preview.4
+## Try Inlay 0.3.0-preview.5
 
-Use the [0.3.0-preview.4 release](https://github.com/ReubeyWynne/Inlay/releases/tag/v0.3.0-preview.4) for this example. See the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md) for the previous CLI syntax.
+The commands below use the preview.5 packages from NuGet. For an unpublished build, [build Inlay from source](#build-and-verify-inlay-from-source). See the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md) for the previous CLI syntax.
 
 Start with the .NET 11 SDK in an empty directory.
 
@@ -30,8 +49,8 @@ dotnet new sln -n Catalog
 dotnet new classlib -n Catalog -f net11.0
 dotnet sln add Catalog/Catalog.csproj
 dotnet new tool-manifest
-dotnet tool install Inlay.Cli --version 0.3.0-preview.4
-dotnet add Catalog package Inlay.Build --version 0.3.0-preview.4
+dotnet tool install Inlay.Cli --version 0.3.0-preview.5
+dotnet add Catalog package Inlay.Build --version 0.3.0-preview.5
 ```
 
 Set `PrivateAssets="all"` on Inlay.Build. Keep the CLI and library packages at the same version. Select Microsoft.Testing.Platform in the root `global.json`.
@@ -75,6 +94,96 @@ dotnet inlay test
 ```
 
 Use `dotnet inlay generate` to create `obj/inlay/Verification.slnx` for your editor. Regenerate after adding files. The original solution omits the generated projects. The full test command regenerates them and runs the solution, including existing test projects. `dotnet inlay verify` builds contracts and runs generated assembly and source suites during the build. It reads TRX reports and emits MSBuild diagnostics. To repeat that step manually after generation, run `dotnet build obj/inlay/Verification.slnx -c Release -p:VerifyOnBuild=true`. The production solution alone does not include these runners.
+
+## Explore tested behaviour
+
+Run these commands from a solution directory after restoring the project and tool. The examples use Shiftline.
+
+```sh
+dotnet inlay describe --project Shiftline
+dotnet inlay describe Plan --json
+dotnet inlay describe --format markdown --output docs/behaviours.md
+dotnet inlay explain Plan.Decide
+dotnet inlay inspect Program --json
+```
+
+`describe` groups declarations by their companion type, falling back to an associated subject or the test fixture. It uses framework display names, descriptions, XML summaries and finally the method name. Counts from inline data are static estimates. Dynamic sources can have an unknown case count. Markdown omits run-specific data so it can be checked in. An output path ending in `.md` selects Markdown by default.
+
+`describe --json` returns schema version 1. Each check includes its project, framework, mode, relative source location, description, categories, associations, fixtures and infrastructure requirements. Declarations include namespaces, signatures and Roslyn documentation IDs. Use those IDs to distinguish overloads. `inspect --json` retains its array of checks.
+
+`explain` lists the checks selected for a symbol and those excluded within the requested project scope. Direct references, companion filenames and explicit associations have separate provenance. Repeat `[Verifies]` on a method or class when an HTTP call hides the real subjects. Inlay cannot infer a request's path through a running application. Add `--depth 1` to a live query or focused test to follow calls into test helpers. The maximum is five levels. Indexed `--no-build` selection uses the default depth of zero.
+
+### Try it with Shiftline
+
+After [building Inlay](#build-and-verify-inlay-from-source), run these commands from the repository root. Discovery works without starting the app or PostgreSQL.
+
+```sh
+cd samples/Shiftline
+export NUGET_PACKAGES="$PWD/../../.cache"
+dotnet tool restore
+dotnet restore
+dotnet inlay describe
+dotnet inlay explain Plan.Decide
+```
+
+Shiftline has eight examples and 17 cases. Five examples reference `Plan.Decide` directly. The HTTP concurrency check uses `ShiftlineFixture` and exercises the application through requests. Inspect its fixtures and requirements with `dotnet inlay inspect --json`.
+
+With Docker running, use `dotnet inlay verify` and then `dotnet inlay describe --json`. Testcontainers supplies PostgreSQL. Read the top-level `verification` field before interpreting individual results.
+
+| State | Meaning |
+| --- | --- |
+| `discovered` | Only static information is available. |
+| `recorded` | A snapshot matches the current inputs. Check each case’s outcome and whether the run included the example. |
+| `stale` | Inputs have changed since recording. Run verification again before relying on the results. |
+
+### Review static gaps
+
+```sh
+dotnet inlay gaps --access internal
+dotnet inlay gaps --write-baseline inlay.gaps
+dotnet inlay gaps --baseline inlay.gaps --enforce
+```
+
+The default surface includes public and protected types, ordinary methods and properties. `--access internal` includes internal declarations and `--access all` includes private ones. Generated declarations, auto-properties and empty methods are excluded. Only direct references and explicit verification clear a gap. A companion filename alone does not demonstrate that a behaviour ran. Use `--depth` to identify indirect links through helpers.
+
+Each baseline line identifies a project and symbol. Review changes before committing the file. Enforcement returns a non-zero exit code for gaps outside the baseline. This is a static association check and makes no claim about line or branch coverage.
+
+### Record a verification run
+
+```sh
+dotnet inlay verify
+dotnet inlay test Plan.Decide --record
+dotnet inlay describe --json
+```
+
+Verification and `test --record` save the latest run's .NET TRX cases in `obj/inlay/last-run.json`. Recording requires TRX support in the selected runners. A focused recording replaces the previous snapshot. Ordinary test runs leave it alone. The result includes case names, outcomes, durations, failure messages and completion times. A check without matching results is unverified. A source or configuration change marks the snapshot stale. External services and environment variables are outside this fingerprint. Treat failure messages as potentially sensitive.
+
+### Select checks by metadata or changes
+
+```sh
+dotnet inlay test --category unit
+dotnet inlay test --exclude-category infrastructure
+dotnet inlay test --profile database --dry-run --json
+dotnet inlay affected --since origin/main
+dotnet inlay test --affected
+```
+
+Use xUnit `Trait("Category", "unit")`, NUnit `Category` or TUnit `Category`. For explicit requirements, use an xUnit trait or NUnit or TUnit property with the key `Requires`. Inlay recognises xUnit class, collection and assembly fixtures, NUnit setup methods, TUnit hooks and class data sources. It infers Docker and PostgreSQL from Testcontainers types in fixture dependencies. These are static hints. Frameworks still manage lifecycle and setup.
+
+Define profiles in `inlay.profiles.json` next to the solution. Omitted fields impose no restriction. A check must match one listed project, mode and category, meet all listed requirements and have no excluded category.
+
+```json
+{
+  "database": {
+    "projects": ["Shiftline"],
+    "modes": ["Assembly"],
+    "requires": ["Docker", "PostgreSQL"],
+    "excludeCategories": ["manual"]
+  }
+}
+```
+
+Change selection compares the working tree with the named Git revision, including untracked files. It selects checks associated with changed declarations and their containing types, and checks from edited companions. Deletions, project changes and unmapped changes such as shared support files conservatively select the full suite. Use a full run for changes with indirect effects beyond the static map. Metadata and change filters require live discovery.
 
 ## Find and run checks for a production symbol
 

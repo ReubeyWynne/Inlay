@@ -4,6 +4,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Inlay.Cli;
 
+internal sealed record Evidence(Subject Subject, string Association, Location Location, string? Via = null);
+
 internal sealed class DiscoverySymbols
 {
     static readonly SymbolDisplayFormat Qualified = new(typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces);
@@ -68,10 +70,17 @@ internal sealed class DiscoverySymbols
             ? symbols.GetValueOrDefault((assembly.Name, id)) : null;
     }
 
-    public HashSet<Subject> Associations(SemanticModel model, SyntaxNode node, IMethodSymbol? method, Subject? companion)
+    public HashSet<Subject> Associations(SemanticModel model, SyntaxNode node, IMethodSymbol? method, Subject? companion,
+        List<Evidence>? evidence = null, int depth = 0)
     {
         var result = new HashSet<Subject>();
-        if (companion != null) result.Add(companion);
+        void Add(Subject subject, string association, SyntaxNode source, string? via = null)
+        {
+            result.Add(subject);
+            evidence?.Add(new(subject, association, source.GetLocation(), via));
+        }
+
+        if (companion != null) Add(companion, "companion", node);
         if (method != null)
         {
             foreach (var attribute in method.GetAttributes().Concat(method.ContainingType.GetAttributes())
@@ -79,25 +88,58 @@ internal sealed class DiscoverySymbols
             {
                 if (attribute.ConstructorArguments.FirstOrDefault().Value is not INamedTypeSymbol type || Lookup(type) is not { } target)
                     throw new InvalidOperationException($"Cannot resolve [Verifies] on {method}.");
-                result.Add(target);
+                var source = attribute.ApplicationSyntaxReference?.GetSyntax() ?? node;
+                Add(target, "explicit", source);
                 if (attribute.ConstructorArguments.ElementAtOrDefault(1).Value is string member)
                 {
                     var members = type.OriginalDefinition.GetMembers(member).Select(Lookup).OfType<Subject>().ToArray();
                     if (members.Length == 0) throw new InvalidOperationException($"Unknown [Verifies] member {type}.{member} on {method}.");
-                    result.UnionWith(members);
+                    foreach (var match in members) Add(match, "explicit", source);
                 }
             }
         }
 
-        foreach (var name in node.DescendantNodes(n => n is not AttributeListSyntax).OfType<SimpleNameSyntax>())
-        {
-            var symbol = GetAliasInfoIfIdentifier(model, name) ?? model.GetSymbolInfo(name).Symbol;
-            if (symbol == null || Lookup(symbol) is not { } target) continue;
-            result.Add(target);
-            if (symbol.ContainingType != null && Lookup(symbol.ContainingType) is { } parent)
-                result.Add(parent);
-        }
+        References(model, node, null);
+        if (depth > 0) FollowHelpers();
         return result;
+
+        void References(SemanticModel semantic, SyntaxNode body, string? via)
+        {
+            foreach (var name in body.DescendantNodes(n => n is not AttributeListSyntax).OfType<SimpleNameSyntax>())
+            {
+                var symbol = GetAliasInfoIfIdentifier(semantic, name) ?? semantic.GetSymbolInfo(name).Symbol;
+                if (symbol == null || Lookup(symbol) is not { } target) continue;
+                var kind = via == null ? "direct" : "helper";
+                Add(target, kind, name, via);
+                if (symbol.ContainingType != null && Lookup(symbol.ContainingType) is { } parent)
+                    Add(parent, kind, name, via);
+            }
+        }
+
+        void FollowHelpers()
+        {
+            var visited = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            if (method != null) visited.Add(method.OriginalDefinition);
+            var queue = new Queue<(SemanticModel Model, SyntaxNode Body, int Level)>();
+            queue.Enqueue((model, node, 0));
+            while (queue.TryDequeue(out var current))
+            {
+                foreach (var call in current.Body.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                {
+                    if (current.Model.GetSymbolInfo(call).Symbol is not IMethodSymbol called) continue;
+                    var helper = (called.ReducedFrom ?? called).OriginalDefinition;
+                    if (!visited.Add(helper) || Lookup(helper) != null ||
+                        !SymbolEqualityComparer.Default.Equals(helper.ContainingAssembly, model.Compilation.Assembly)) continue;
+                    foreach (var declaration in helper.DeclaringSyntaxReferences)
+                    {
+                        var body = declaration.GetSyntax();
+                        var semantic = model.Compilation.GetSemanticModel(body.SyntaxTree);
+                        References(semantic, body, helper.ToDisplayString());
+                        if (current.Level + 1 < depth) queue.Enqueue((semantic, body, current.Level + 1));
+                    }
+                }
+            }
+        }
     }
 
     static ISymbol? GetAliasInfoIfIdentifier(SemanticModel model, SimpleNameSyntax name) =>

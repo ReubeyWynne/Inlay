@@ -5,7 +5,7 @@ namespace Inlay.Cli;
 
 internal static class Discovery
 {
-    public static CheckIndex Scan(Workspace workspace, Runner[] runners)
+    public static CheckIndex Scan(Workspace workspace, Runner[] runners, Inspection? inspection = null, int depth = 0)
     {
         using var session = MSBuildWorkspace.Create(new Dictionary<string, string> { ["Configuration"] = workspace.Configuration });
         var solution = Generation.DiscoverySolution(workspace, runners);
@@ -26,10 +26,14 @@ internal static class Discovery
             var compilation = project.GetCompilationAsync().GetAwaiter().GetResult()
                 ?? throw new InvalidOperationException($"Cannot analyse {project.FilePath}.");
             if (runner != null) compilations.Add(runner, compilation);
-            if (owner != null) symbols.Add(owner, compilation);
+            if (owner != null)
+            {
+                symbols.Add(owner, compilation);
+                if (runner == null) inspection?.Production(owner, compilation);
+            }
         }
 
-        var data = CheckDiscovery.Collect(symbols, compilations);
+        var data = CheckDiscovery.Collect(symbols, compilations, depth, inspection == null ? null : inspection.Record);
         return new CheckIndex(data.Subjects, data.Checks).WithExternal(runners);
     }
 }

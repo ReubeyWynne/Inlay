@@ -7,7 +7,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [hyper, wolverine, javascript]
+        fixture: [hyper, wolverine, javascript, shiftline]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -45,3 +45,12 @@ jobs:
       - name: Exercise Node and Vitest
         if: matrix.fixture == 'javascript'
         run: bash acceptance/javascript.sh
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: matrix.fixture == 'shiftline'
+        with:
+          ref: 73d60ab26a9e41d8c97290769efb55ee3e8fd3d2
+          path: consumer
+          persist-credentials: false
+      - name: Check Shiftline discovery and PostgreSQL verification
+        if: matrix.fixture == 'shiftline'
+        run: bash acceptance/shiftline.sh
