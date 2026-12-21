@@ -107,6 +107,12 @@ test -s "$source_index"
 touch -r "$source_index" source-time
 rm "$assembly_index"
 dotnet inlay verify
+# Each project exercises a different framework combination. Both modes must run.
+for name in Buffer Other Scheduling; do
+    for suffix in Tests Tests.Inlay; do
+        test -s "obj/inlay/$name.$suffix/obj/Release/net11.0/inlay/results.trx"
+    done
+done
 test -s "$assembly_index"
 if [[ "$source_index" -nt source-time ]]; then echo "Unchanged source runner was reindexed"; exit 1; fi
 dotnet inlay inspect Counter.Value --project Other --json > live.json

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="HyperWidgets" Version="0.1.0-preview.3" />
+    <PackageReference Include="WolverineFx.Marten" Version="7.2.0" />
+    <PackageReference Include="WolverineFx.RuntimeCompilation" Version="7.2.0" />
+    <PackageReference Include="Inlay.Build" Version="0.3.0-preview.4" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

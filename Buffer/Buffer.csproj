@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <InlaySourceTestFramework>tunit</InlaySourceTestFramework>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Inlay.Build" Version="$(Version)" PrivateAssets="all"/>
     <PackageReference Include="Inlay.Static" Version="$(Version)" PrivateAssets="all"/>

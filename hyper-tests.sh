@@ -35,6 +35,8 @@ data['tools']['inlay.cli']['version'] = version
 manifest.write_text(json.dumps(data))
 core = ET.parse('Hyper/Hyper.csproj')
 ui = ET.parse('Hyper.UI/Hyper.UI.csproj')
+for project in (core, ui):
+    ET.SubElement(ET.SubElement(project.getroot(), "PropertyGroup"), "InlaySourceTestFramework").text = "tunit"
 for ref in core.iter('PackageReference'):
     if ref.get('Include').startswith('Inlay.'):
         ref.set('Version', version)
