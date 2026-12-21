@@ -61,7 +61,8 @@ static int Execute(Command command)
             });
             if (command.Json) Print(results);
             else foreach (var c in results)
-                Console.WriteLine($"{c.kind,-10} {c.type}.{c.method}  {c.file}:{c.line}");
+                Console.WriteLine(c.kind == "file" ? $"file       {c.framework}  {c.file}" :
+                    $"{c.kind,-10} {c.type}.{c.method}  {c.file}:{c.line}");
             return 0;
         }
     }
@@ -88,13 +89,13 @@ static int Run(Command command, string root, Runner[] runners, Check[]? checks, 
     if (command.DryRun)
     {
         if (command.Json) Print(plan);
-        else foreach (var step in plan.Steps) Console.WriteLine("dotnet " + string.Join(" ", step.Arguments));
+        else foreach (var step in plan.Steps) Console.WriteLine(step.Executable + " " + string.Join(" ", step.Arguments));
         return 0;
     }
     var lastBuild = plan.Steps.LastOrDefault(s => s.Arguments[0] == "build");
     foreach (var step in plan.Steps)
     {
-        var status = Dotnet.Run(root, step.Arguments);
+        var status = step.Run(root);
         if (status != 0) return status;
         if (step == lastBuild && checks == null && workspace != null)
             BuildIndex.Update(command, workspace, runners);

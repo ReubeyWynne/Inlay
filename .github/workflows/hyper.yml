@@ -7,7 +7,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [hyper, wolverine]
+        fixture: [hyper, wolverine, javascript]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -37,3 +37,11 @@ jobs:
       - name: Exercise Wolverine through Alba and PostgreSQL
         if: matrix.fixture == 'wolverine'
         run: bash acceptance/wolverine.sh
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: matrix.fixture == 'javascript'
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Exercise Node and Vitest
+        if: matrix.fixture == 'javascript'
+        run: bash acceptance/javascript.sh

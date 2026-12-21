@@ -1,11 +1,21 @@
 namespace Inlay.Cli;
 
-internal sealed record Step(string[] Arguments);
+internal sealed record Step(string[] Arguments, string Executable = "dotnet", string? WorkingDirectory = null,
+    string? Framework = null)
+{
+    public int Run(string root) => Framework == null ? Dotnet.Run(root, Arguments) : JavaScript.Run(this);
+}
+
 internal sealed record ExecutionPlan(Step[] Steps)
 {
     public static ExecutionPlan Create(Command command, Runner[] runners, Check[]? selection, string solution)
     {
         var steps = new List<Step>();
+        var external = runners.Where(r => r.Mode == Mode.External &&
+            (selection == null || selection.Any(c => c.Runner == r))).ToArray();
+        runners = runners.Where(r => r.Mode != Mode.External).ToArray();
+        if (external.Length > 0 && command.Arguments.Length > 0)
+            throw new ArgumentException("Forwarded arguments require a .NET-only selection.");
         void Build(string target, bool verify = false)
         {
             if (command.NoBuild) return;
@@ -21,6 +31,8 @@ internal sealed record ExecutionPlan(Step[] Steps)
             return Finish();
         }
 
+        if (command.Project != null && runners.Length == 0 && selection == null && external.Length > 0)
+            Build(external[0].Owner.Path);
         bool verify = command.Verb == "verify";
         if (verify) Build(solution, true);
         foreach (var runner in runners)
@@ -35,8 +47,12 @@ internal sealed record ExecutionPlan(Step[] Steps)
         }
         return Finish();
 
-        ExecutionPlan Finish() => steps.Count > 0 ? new([.. steps])
-            : throw new InvalidOperationException("Selected contracts require compilation. Remove --no-build.");
+        ExecutionPlan Finish()
+        {
+            foreach (var runner in external) steps.Add(JavaScript.Plan(runner));
+            return steps.Count > 0 ? new([.. steps])
+                : throw new InvalidOperationException("Selected contracts require compilation. Remove --no-build.");
+        }
     }
 
     static string[] Forward(string[] args) => args.Length == 0 ? [] : ["--", .. args];

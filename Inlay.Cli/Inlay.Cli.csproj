@@ -6,6 +6,7 @@
     <Description>Discover colocated C# tests and generate verification projects for the .NET SDK.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <None Update="node-reporter.mjs" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../Inlay.Indexer/Inlay.Indexer.csproj" />
     <PackageReference Include="Inlay.Build" Version="$(Version)" PrivateAssets="all" />
     <InternalsVisibleTo Include="Inlay.Cli.Tests" />

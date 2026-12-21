@@ -32,7 +32,7 @@ internal sealed record BuildIndex(string Fingerprint, string[] Inputs, Runner[] 
         var path = FileName(command, project);
         var result = ReadFile(path);
         if (result == null) return null;
-        try { return result.Fingerprint == Stamp(command, path, result.Inputs) ? result : null; }
+        try { return result.Fingerprint == Stamp(command, path, result.Inputs, result.Runners) ? result : null; }
         catch (IOException) { return null; }
     }
 
@@ -55,9 +55,17 @@ internal sealed record BuildIndex(string Fingerprint, string[] Inputs, Runner[] 
         var scope = command.Project == null ? null : runners[0].Owner.Name;
         var path = FileName(command, scope);
         var inputs = InputsFor(workspace, runners).Distinct().Order(StringComparer.Ordinal).ToArray();
-        var fingerprint = Stamp(command, path, inputs);
+        var fingerprint = Stamp(command, path, inputs, runners);
         if (ReadFile(path) is { } previous && previous.Fingerprint == fingerprint && inputs.SequenceEqual(previous.Inputs)) return;
-        var index = CheckIndex.Combine(runners.Select(r => ReadChecks(workspace, r)));
+        var managed = runners.Where(r => r.Mode != Mode.External).ToArray();
+        var index = CheckIndex.Combine(managed.Select(r => ReadChecks(workspace, r)));
+        var standalone = runners.Where(r => r.Mode == Mode.External && !managed.Any(m => m.Owner == r.Owner)).ToArray();
+        if (standalone.Length > 0)
+        {
+            var symbols = Discovery.Scan(workspace, standalone).Subjects;
+            index = index with { Subjects = [.. index.Subjects.Concat(symbols).Distinct()] };
+        }
+        index = index.WithExternal(runners);
         var compact = runners.Select(r => r with
         {
             Owner = r.Owner with { Production = [], Companions = [], Properties = [], Items = [] }, Files = []
@@ -97,6 +105,7 @@ internal sealed record BuildIndex(string Fingerprint, string[] Inputs, Runner[] 
         foreach (var runner in runners)
         {
             yield return runner.Path;
+            if (runner.Mode == Mode.External) continue;
             yield return CheckFile(workspace, runner);
             var list = Path.Combine(Path.GetDirectoryName(runner.Path)!, "obj", workspace.Configuration + ".inlay-inputs");
             yield return list;
@@ -104,7 +113,7 @@ internal sealed record BuildIndex(string Fingerprint, string[] Inputs, Runner[] 
         }
     }
 
-    static string Stamp(Command command, string indexPath, string[] inputs)
+    static string Stamp(Command command, string indexPath, string[] inputs, Runner[] runners)
     {
         var root = Path.GetDirectoryName(command.Solution)!;
         var hash = new XxHash128();
@@ -112,7 +121,7 @@ internal sealed record BuildIndex(string Fingerprint, string[] Inputs, Runner[] 
         Span<byte> digest = stackalloc byte[16];
         hash.Append(Encoding.UTF8.GetBytes(indexPath));
         hash.Append(typeof(BuildIndex).Module.ModuleVersionId.ToByteArray());
-        foreach (var path in inputs.Concat(Sources(root)).Distinct().Order(StringComparer.Ordinal))
+        foreach (var path in inputs.Concat(Sources(root, runners.Any(r => r.Mode == Mode.External))).Distinct().Order(StringComparer.Ordinal))
         {
             hash.Append(Encoding.UTF8.GetBytes(path));
             using var stream = File.OpenRead(path);
@@ -123,17 +132,18 @@ internal sealed record BuildIndex(string Fingerprint, string[] Inputs, Runner[] 
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
-    static IEnumerable<string> Sources(string root)
+    static IEnumerable<string> Sources(string root, bool javascript)
     {
         foreach (var file in Directory.EnumerateFiles(root))
-            if (Path.GetExtension(file) is ".cs" or ".csproj" or ".props" or ".targets" or ".slnx" or ".editorconfig" or ".globalconfig"
+            if ((javascript && Path.GetExtension(file) is ".js" or ".mjs" or ".cjs" or ".ts" or ".tsx" or ".jsx" or ".mts" or ".cts")
+                || Path.GetExtension(file) is ".cs" or ".csproj" or ".props" or ".targets" or ".slnx" or ".editorconfig" or ".globalconfig"
                 || Path.GetFileName(file) == "global.json")
                 yield return file;
         foreach (var directory in Directory.EnumerateDirectories(root))
         {
             if (Path.GetFileName(directory) is "bin" or "obj" or ".git" or ".cache" or "node_modules" ||
                 File.GetAttributes(directory).HasFlag(FileAttributes.ReparsePoint)) continue;
-            foreach (var file in Sources(directory)) yield return file;
+            foreach (var file in Sources(directory, javascript)) yield return file;
         }
     }
 }

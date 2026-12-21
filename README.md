@@ -141,6 +141,31 @@ Declare optional dependencies in the project that references Inlay.Build. Paths 
 
 The assembly runner uses test references, support files and test packages. Contracts receive the production reference and analyser projects. Use `Scope="source"` for source-only test packages, support files and references. The source runner imports each TestImport for shared resources and settings. Inlay already copies framework references, so exclude them from shared imports. Keep source companions in the owning directory. Set InlayXunitVersion or InlayTUnitVersion to override the framework versions.
 
+## Run Node and Vitest files with the development CLI
+
+The published 0.3.0-preview.2 CLI predates JavaScript companions. Use the CLI from this branch to try them. Declare each file in the owning C# project alongside its private Inlay.Build reference.
+
+```xml
+<ItemGroup>
+  <InlayTest Include="../browser/cart.test.mjs" Framework="node" Verifies="Shop.Cart.Add" />
+  <InlayTest Include="../browser/payment.test.ts" Framework="vitest" Verifies="Shop.Payment" />
+</ItemGroup>
+```
+
+Install Node on PATH and restore your application's JavaScript dependencies first. The acceptance fixture uses Node 24 and Vitest 5. Install Vitest locally in the package or a parent workspace. Inlay starts each file from its nearest package.json directory, falling back to the file's directory. The test framework owns setup, browser launches and application hosting.
+
+```sh
+dotnet inlay inspect Shop.Cart.Add --json
+dotnet inlay test
+dotnet inlay test Shop.Cart.Add --no-build
+```
+
+`Verifies` resolves a C# symbol in that project. A member name covers all overloads. Use a Roslyn documentation ID for one overload. Inspection lists one entry per file without importing JavaScript. A focused run executes the entire matching file and any matching C# checks. Arguments after `--` require a .NET-only selection.
+
+Node's test events and Vitest's JSON report supply individual results and locations. A failing Node test marked `todo` retains that status. A failing process, missing report or empty result set fails the run. `doctor` reports a missing file, framework or subject declaration as INLAY212.
+
+A project with only JavaScript companions uses Roslyn workspace discovery to populate its index after a build. Mixed projects reuse the compiler index. Run the full or project-scoped suite again after editing companions.
+
 ## Migrate from 0.1.
 
 Rename previous TUnit companions to `*.source.test.cs`. Ordinary `*.test.cs` now targets the built DLL. Move runner dependencies into MSBuild items. Remove the old runner from the solution once the generated suite passes. The [buffer example](Buffer/HtmlBuffer.source.test.cs) demonstrates nested private access. The repository also retains an explicit runner to test package targets independently.
