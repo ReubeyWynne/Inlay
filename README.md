@@ -13,9 +13,9 @@ Keep C# tests beside their subjects. The local .NET tool generates test projects
 | `Slug.source.test.cs` | TUnit compiles the source with `TEST` defined. Use this for internal access or CsCheck properties. |
 | `Slug.contract.cs` | A separate consumer assembly compiles ordinary C# against the production DLL. |
 
-## Try Inlay 0.3.0-preview.2
+## Try Inlay 0.3.0-preview.3
 
-Use the [0.3.0-preview.2 release](https://github.com/ReubeyWynne/Inlay/releases/tag/v0.3.0-preview.2) for this example. See the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md) for the previous CLI syntax.
+Use the [0.3.0-preview.3 release](https://github.com/ReubeyWynne/Inlay/releases/tag/v0.3.0-preview.3) for this example. See the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md) for the previous CLI syntax.
 
 Start with the .NET 11 SDK in an empty directory.
 
@@ -24,8 +24,8 @@ dotnet new sln -n Catalog
 dotnet new classlib -n Catalog -f net11.0
 dotnet sln add Catalog/Catalog.csproj
 dotnet new tool-manifest
-dotnet tool install Inlay.Cli --version 0.3.0-preview.2
-dotnet add Catalog package Inlay.Build --version 0.3.0-preview.2
+dotnet tool install Inlay.Cli --version 0.3.0-preview.3
+dotnet add Catalog package Inlay.Build --version 0.3.0-preview.3
 ```
 
 Set `PrivateAssets="all"` on Inlay.Build. Keep the CLI and library packages at the same version. Select Microsoft.Testing.Platform in the root `global.json`.
@@ -141,9 +141,9 @@ Declare optional dependencies in the project that references Inlay.Build. Paths 
 
 The assembly runner uses test references, support files and test packages. Contracts receive the production reference and analyser projects. Use `Scope="source"` for source-only test packages, support files and references. The source runner imports each TestImport for shared resources and settings. Inlay already copies framework references, so exclude them from shared imports. Keep source companions in the owning directory. Set InlayXunitVersion or InlayTUnitVersion to override the framework versions.
 
-## Run Node and Vitest files with the development CLI
+## Run Node and Vitest companion files
 
-The published 0.3.0-preview.2 CLI predates JavaScript companions. Use the CLI from this branch to try them. Declare each file in the owning C# project alongside its private Inlay.Build reference.
+Declare each file in the owning C# project alongside its private Inlay.Build reference.
 
 ```xml
 <ItemGroup>
