@@ -24,7 +24,7 @@ public class BoardTests
         var context = new DefaultHttpContext { RequestServices = provider };
         using var body = new MemoryStream();
         context.Response.Body = body;
-        var plan = Plan.Example(new DateOnly(2031, 2, 3));
+        var plan = WeeklyBoard.Create(Plan.Opening(new DateOnly(2031, 2, 3)));
         IResult page = new Board(plan);
         Assert.IsAssignableFrom<ITemplated>(page);
         await page.ExecuteAsync(context);

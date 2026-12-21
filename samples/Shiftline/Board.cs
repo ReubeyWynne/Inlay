@@ -1,7 +1,7 @@
 using Hyper;
 using static Hyper.Widgets;
 
-public sealed partial record Board(Plan Plan) : Page
+public sealed partial record Board(WeeklyBoard Plan) : Page
 {
     public override string Title => "Shiftline · Weekly plan";
 
@@ -12,10 +12,7 @@ public sealed partial record Board(Plan Plan) : Page
     protected override Widget Scaffold()
     {
         var weekEnd = Plan.Monday.AddDays(6);
-        var totalRequired = Plan.Slots.Sum(s => s.Required);
-        var totalAvailable = Plan.Slots.Sum(s => Math.Min(s.Required, s.Available));
-        var shortfall = Plan.Slots.Sum(s => Math.Max(0, s.Required - s.Available));
-        var covered = totalRequired == 0 ? 100 : Math.Min(100, totalAvailable * 100 / totalRequired);
+        var shortfall = Plan.OpenShifts;
         return Column(crossAxisAlignment: CrossAxisAlignment.Stretch, spacing: 22, children: [
             Header(),
             Column(crossAxisAlignment: CrossAxisAlignment.Stretch, spacing: 18, children: [
@@ -28,7 +25,7 @@ public sealed partial record Board(Plan Plan) : Page
                     Text($"Revision {Plan.Revision}").Class("revision"),
                 ]).Class("board-toolbar"),
                 Row(crossAxisAlignment: CrossAxisAlignment.Center, spacing: 12, children: [
-                    Metric("PLANNED COVERAGE", $"{covered}%", $"{totalAvailable} of {totalRequired} shifts covered", "coverage"),
+                    Metric("PLANNED COVERAGE", $"{Plan.Coverage}%", $"{Plan.Covered} of {Plan.Required} shifts covered", "coverage"),
                     Metric("OPEN SHIFTS", shortfall.ToString(), shortfall == 0 ? "All shifts covered" : "Across all locations", shortfall == 0 ? "good" : "alert"),
                     Metric("LOCATIONS", Sites.Length.ToString("00"), string.Join(" · ", Sites), "sites"),
                 ]).Class("metrics"),
@@ -94,7 +91,7 @@ public sealed partial record Board(Plan Plan) : Page
 
     private Widget SlotCell(int index, Slot slot)
     {
-        var delta = slot.Available - slot.Required;
+        var delta = slot.Variance;
         var state = delta >= 0 ? "covered" : delta == -1 ? "short" : "gap";
         var key = "edit-" + index;
         return Column(crossAxisAlignment: CrossAxisAlignment.Center, mainAxisAlignment: MainAxisAlignment.Center, spacing: 2, children: [
@@ -109,7 +106,9 @@ public sealed partial record Board(Plan Plan) : Page
         Column(crossAxisAlignment: CrossAxisAlignment.Stretch, spacing: 10, tag: SemanticTag.Form, children: [
             Text("Required staff"), Field("required", index, slot.Required.ToString(), true),
             Text("Available staff"), Field("available", index, slot.Available.ToString(), true),
-            Field("index", index, index.ToString()),
+            Field("site", index, slot.Site),
+            Field("role", index, slot.Role),
+            Field("day", index, slot.Day.ToString()),
             Field("revision", index, Plan.Revision.ToString()),
             Field("monday", index, Plan.Monday.ToString("yyyy-MM-dd")),
             Row(mainAxisAlignment: MainAxisAlignment.End, spacing: 8, children: [
@@ -117,7 +116,22 @@ public sealed partial record Board(Plan Plan) : Page
                 RawButton(Text("Save changes"), submit: true).Class("ui-btn ui-accent")
             ]).Class("dialog-actions"),
         ]).Attr("method", "post").Attr("action", "/edit").Class("edit-form"),
+        .. Plan.DonorsFor(slot).Select(source => TransferForm(slot, source)),
     ]).Class("editor-dialog"));
+
+    private Widget TransferForm(Slot target, Slot source)
+    {
+        var id = 100 + Array.IndexOf(Plan.Slots, target) * Plan.Slots.Length + Array.IndexOf(Plan.Slots, source);
+        return Column(crossAxisAlignment: CrossAxisAlignment.Stretch, spacing: 6, tag: SemanticTag.Form, children: [
+            Field("monday", id, Plan.Monday.ToString("yyyy-MM-dd")),
+            Field("revision", id, Plan.Revision.ToString()),
+            Field("site", id, target.Site),
+            Field("role", id, target.Role),
+            Field("day", id, target.Day.ToString()),
+            Field("source", id, source.Site),
+            RawButton(Text($"Move 1 from {source.Site} ({source.Variance} spare)"), submit: true).Class("ui-btn"),
+        ]).Attr("method", "post").Attr("action", "/transfer").Class("dialog-actions");
+    }
 
     private static Widget Field(string name, int index, string value, bool visible = false) =>
         RawInput(new Signal<string>(name + index), name: name, type: visible ? InputType.Number : default,
