@@ -37,8 +37,7 @@ internal sealed record CheckIndex(Subject[] Subjects, IndexedCheck[] Checks)
     {
         var byPath = runners.ToDictionary(r => r.Path);
         var selected = subject == null ? null : Resolve(subject, runners);
-        var matches = Checks.Where(c => byPath.ContainsKey(c.Runner) &&
-                (selected == null || c.Subjects.Any(selected.Contains)))
+        var matches = Matching(runners, selected)
             .Select(c => new Check(byPath[c.Runner], c.Type, c.Method, c.File, c.Line, c.Kind,
                 c.Subjects.Select(i => Subjects[i].Name).Distinct().Order(StringComparer.Ordinal).ToArray()))
             .ToArray();
@@ -47,7 +46,13 @@ internal sealed record CheckIndex(Subject[] Subjects, IndexedCheck[] Checks)
         return matches;
     }
 
-    HashSet<int> Resolve(string subject, Runner[] runners)
+    public IEnumerable<IndexedCheck> Matching(Runner[] runners, HashSet<int>? selected)
+    {
+        var paths = runners.Select(r => r.Path).ToHashSet();
+        return Checks.Where(c => paths.Contains(c.Runner) && (selected == null || c.Subjects.Any(selected.Contains)));
+    }
+
+    public HashSet<int> Resolve(string subject, Runner[] runners)
     {
         var projects = runners.Select(r => r.Owner.Path).ToHashSet();
         var matches = Subjects.Index().Where(pair => projects.Contains(pair.Item.Project) &&

@@ -41,6 +41,8 @@ cat > Other/Counter.test.cs <<'CS'
 namespace Other;
 public class First
 {
+    [Before(HookType.Test)]
+    public Task Prepare() => Task.CompletedTask;
     [Test] public void ReadsValue() { if (new Counter().Value != 42) throw new Exception(); }
 }
 public class Second
@@ -50,6 +52,7 @@ public class Second
 CS
 cat > Other/Counter.source.test.cs <<'CS'
 namespace Other;
+[Verifies(typeof(Counter))]
 public class Explicit
 {
     [Fact, Verifies(typeof(Counter), nameof(Counter.Value))]
@@ -74,6 +77,8 @@ cat > Scheduling/Shift.test.cs <<'CS'
 namespace Scheduling;
 public class Rota
 {
+    [OneTimeSetUp]
+    public void Prepare() { }
     [TestCase(1, 3)]
     [TestCase(2, 4)]
     public void Length(int start, int end)
@@ -115,7 +120,16 @@ for name in Buffer Other Scheduling; do
 done
 test -s "$assembly_index"
 if [[ "$source_index" -nt source-time ]]; then echo "Unchanged source runner was reindexed"; exit 1; fi
-dotnet inlay inspect Counter.Value --project Other --json > live.json
+dotnet inlay inspect Counter.Value --project Other --depth 1 --json > live.json
+dotnet inlay inspect Shift.Duration --project Scheduling --json > nunit.json
+python3 - <<'PYTEST'
+import json
+checks = json.load(open("live.json"))
+helper = next(c for c in checks if c['method'] == 'ViaHelper')
+assert {'explicit', 'helper', 'companion'} <= {a['association'] for a in helper['associations']}
+assert any(f['setup'] == 'Prepare' for c in checks for f in c['fixtures'])
+assert any(f['lifetime'] == 'class' for c in json.load(open("nunit.json")) for f in c['fixtures'])
+PYTEST
 dotnet inlay test Counter.Value --no-build --dry-run --json > plan.json
 grep -F 'First/ReadsValue' plan.json
 grep -F 'Other.Explicit.ViaHelper' plan.json

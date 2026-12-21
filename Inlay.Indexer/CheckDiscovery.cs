@@ -6,7 +6,8 @@ namespace Inlay.Cli;
 
 internal static class CheckDiscovery
 {
-    public static IndexData Collect(DiscoverySymbols symbols, Dictionary<Runner, Compilation> compilations)
+    public static IndexData Collect(DiscoverySymbols symbols, Dictionary<Runner, Compilation> compilations,
+        int depth = 0, Action<IndexedCheck, IMethodSymbol?, List<Evidence>>? observe = null)
     {
         var subjects = symbols.Subjects;
         var ids = subjects.Index().ToDictionary(pair => pair.Item, pair => pair.Index);
@@ -21,9 +22,12 @@ internal static class CheckDiscovery
                 var root = tree.GetRoot();
                 void Record(SyntaxNode node, string type, string name, string kind, IMethodSymbol? method)
                 {
-                    var targets = symbols.Associations(model, node, method, companion);
-                    checks.Add(new IndexedCheck(runner.Path, type, name, tree.FilePath, node.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
-                        kind, targets.Select(t => ids[t]).ToArray()));
+                    List<Evidence>? evidence = observe == null ? null : [];
+                    var targets = symbols.Associations(model, node, method, companion, evidence, depth);
+                    var check = new IndexedCheck(runner.Path, type, name, tree.FilePath, node.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
+                        kind, targets.Select(t => ids[t]).ToArray());
+                    checks.Add(check);
+                    observe?.Invoke(check, method, evidence!);
                 }
 
                 if (runner.Mode == Mode.Contract)

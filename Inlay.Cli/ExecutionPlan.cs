@@ -8,7 +8,7 @@ internal sealed record Step(string[] Arguments, string Executable = "dotnet", st
 
 internal sealed record ExecutionPlan(Step[] Steps)
 {
-    public static ExecutionPlan Create(Command command, Runner[] runners, Check[]? selection, string solution)
+    public static ExecutionPlan Create(Command command, Runner[] runners, Check[]? selection, string solution, string? directory = null)
     {
         var steps = new List<Step>();
         var external = runners.Where(r => r.Mode == Mode.External &&
@@ -16,6 +16,9 @@ internal sealed record ExecutionPlan(Step[] Steps)
         runners = runners.Where(r => r.Mode != Mode.External).ToArray();
         if (external.Length > 0 && command.Arguments.Length > 0)
             throw new ArgumentException("Forwarded arguments require a .NET-only selection.");
+        if (command.Record)
+            command = command with { Arguments = [.. command.Arguments, "--report-trx", "--results-directory",
+                command.DryRun ? "{reports}" : directory!] };
         void Build(string target, bool verify = false)
         {
             if (command.NoBuild) return;

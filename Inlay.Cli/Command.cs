@@ -3,17 +3,45 @@ namespace Inlay.Cli;
 internal sealed record Command(string Verb, string? Subject, string Solution, string Configuration,
     string? Framework, string? Project, bool Json, bool DryRun, bool NoBuild, string[] Arguments)
 {
+    public int Depth { get; init; }
+    public string Format { get; init; } = "text";
+    public string? Output { get; init; }
+    public string Access { get; init; } = "public";
+    public string? Baseline { get; init; }
+    public string? WriteBaseline { get; init; }
+    public bool Enforce { get; init; }
+    public string? Category { get; init; }
+    public string? ExcludeCategory { get; init; }
+    public string? Profile { get; init; }
+    public string? Since { get; init; }
+    public bool Record { get; init; }
+    public bool Report => Verb is "describe" or "explain" or "gaps" or "inspect";
+    public bool Filtered => Category != null || ExcludeCategory != null || Profile != null || Since != null;
+
     public const string Usage = """
-        dotnet inlay generate | doctor | inspect [subject] | test [subject] | verify
+        dotnet inlay generate | doctor | inspect [subject] | explain <subject> | test [subject] | verify
+        dotnet inlay affected [--since origin/main] [--json]
+        dotnet inlay test [--record] [--affected] [--category name] [--exclude-category name] [--profile name]
+        dotnet inlay describe [subject] [--format text|markdown|json] [--output path]
+        dotnet inlay gaps [subject] [--access public|internal|all] [--baseline path | --write-baseline path] [--enforce]
+          --depth 0..5  follow calls to test helpers during live discovery
           --solution <file.slnx>  --configuration <name>  --framework <tfm>
           --project <name or path>  --json  --dry-run  --no-build  -- <runner arguments>
         """;
 
     public static Command Parse(string[] args)
     {
-        if (args.Length == 0 || args[0] is not ("test" or "inspect" or "verify" or "generate" or "doctor"))
+        if (args.Length == 0)
             throw new ArgumentException(Usage);
         var verb = args[0];
+        var report = verb is "describe" or "explain" or "gaps" or "inspect";
+        if (!report && verb is not ("test" or "verify" or "generate" or "doctor" or "affected"))
+            throw new ArgumentException(Usage);
+        var depth = 0;
+        string? output = null, baseline = null, writeBaseline = null, category = null, exclude = null, profile = null;
+        string? since = verb == "affected" ? "origin/main" : null;
+        string format = "text", access = "public";
+        bool enforce = false, record = false;
         string? subject = null, solution = null, framework = null, project = null;
         string configuration = "Release";
         bool json = false, dry = false, noBuild = false;
@@ -27,19 +55,47 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
                 case "--solution": solution = Value(); break;
                 case "--configuration": configuration = Value(); break;
                 case "--framework": framework = Value(); break;
-                case "--project" when verb is "test" or "inspect": project = Value(); break;
+                case "--record" when verb == "test": record = true; break;
+                case "--affected" when verb == "test": since ??= "origin/main"; break;
+                case "--since" when verb is "test" or "affected": since = Value(); break;
+                case "--category" when verb == "test": category = Value(); break;
+                case "--exclude-category" when verb == "test": exclude = Value(); break;
+                case "--profile" when verb == "test": profile = Value(); break;
+                case "--write-baseline" when verb == "gaps": writeBaseline = Value(); break;
+                case "--format" when verb == "describe": format = Value(); break;
+                case "--output" when verb == "describe": output = Value(); break;
+                case "--access" when verb == "gaps": access = Value(); break;
+                case "--baseline" when verb == "gaps": baseline = Value(); break;
+                case "--enforce" when verb == "gaps": enforce = true; break;
+                case "--depth" when report || verb == "test":
+                    if (!int.TryParse(Value(), out depth) || depth is < 0 or > 5)
+                        throw new ArgumentException("Use --depth 0 to 5.");
+                    break;
+                case "--project" when report || verb == "test": project = Value(); break;
                 case "--json": json = true; break;
                 case "--dry-run" when verb is "test" or "verify": dry = true; break;
                 case "--no-build" when verb == "test": noBuild = true; break;
                 case "--" when verb == "test": pass = args[(i+1)..]; i = args.Length; break;
                 default:
-                    if (args[i].StartsWith('-') || subject != null || verb is not ("inspect" or "test"))
+                    if (args[i].StartsWith('-') || subject != null || !report && verb != "test")
                         throw new ArgumentException($"Unexpected argument {args[i]}.\n{Usage}");
                     subject = args[i];
                     break;
             }
         }
-        if (json && !dry && verb is not ("inspect" or "doctor"))
+        if (noBuild && record) throw new ArgumentException("Recording results requires a build.");
+        if (noBuild && (category != null || exclude != null || profile != null || since != null))
+            throw new ArgumentException("Metadata and change filters require live discovery.");
+        if (baseline != null && writeBaseline != null) throw new ArgumentException("Choose one baseline operation.");
+        if (verb == "explain" && subject == null) throw new ArgumentException("Specify a subject to explain.");
+        if (depth > 0 && (noBuild || verb == "test" && subject == null))
+            throw new ArgumentException("Helper traversal requires live discovery with a subject for test.");
+        if (access is not ("public" or "internal" or "all") || format is not ("text" or "markdown" or "json"))
+            throw new ArgumentException(Usage);
+        if (json && format == "markdown") throw new ArgumentException("Choose either Markdown or JSON.");
+        if (output?.EndsWith(".md", StringComparison.OrdinalIgnoreCase) == true && format == "text") format = "markdown";
+        json |= format == "json";
+        if (json && !dry && !report && verb is not ("doctor" or "affected"))
             throw new ArgumentException("Use --json with inspect, doctor or --dry-run.");
         if (solution == null)
         {
@@ -47,6 +103,11 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
             if (files.Length != 1) throw new ArgumentException("Specify --solution <file.slnx>.");
             solution = files[0];
         }
-        return new(verb, subject, Path.GetFullPath(solution), configuration, framework, project, json, dry, noBuild, pass);
+        return new(verb, subject, Path.GetFullPath(solution), configuration, framework, project, json, dry, noBuild, pass)
+        {
+            Depth = depth, Format = format, Output = output, Access = access,
+            Baseline = baseline, Enforce = enforce, WriteBaseline = writeBaseline,
+            Category = category, ExcludeCategory = exclude, Profile = profile, Since = since, Record = record
+        };
     }
 }

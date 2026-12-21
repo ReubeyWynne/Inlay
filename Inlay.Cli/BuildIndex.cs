@@ -91,7 +91,10 @@ internal sealed record BuildIndex(string Fingerprint, string[] Inputs, Runner[] 
     static IndexData ReadChecks(Workspace workspace, Runner runner) =>
         JsonSerializer.Deserialize<IndexData>(File.ReadAllBytes(CheckFile(workspace, runner)))!;
 
-    static IEnumerable<string> InputsFor(Workspace workspace, Runner[] runners)
+    public static string SourceStamp(Command command, Workspace workspace, Runner[] runners) =>
+        Stamp(command, FileName(command, null), [.. SourceInputs(workspace)], runners);
+
+    static IEnumerable<string> SourceInputs(Workspace workspace)
     {
         yield return Path.Combine(workspace.Root, "obj", "inlay", "Verification.slnx");
         yield return Path.Combine(workspace.Root, "obj", "inlay", "Verifies.g.cs");
@@ -102,6 +105,12 @@ internal sealed record BuildIndex(string Fingerprint, string[] Inputs, Runner[] 
             foreach (var file in owner.Production.Concat(owner.Companions)) yield return file;
             foreach (var item in owner.Get("TestImport").Concat(owner.Get("TestSupport"))) yield return item["FullPath"];
         }
+        foreach (var test in workspace.Owners.SelectMany(o => o.Get("InlayTest"))) yield return test["FullPath"];
+    }
+
+    static IEnumerable<string> InputsFor(Workspace workspace, Runner[] runners)
+    {
+        foreach (var file in SourceInputs(workspace)) yield return file;
         foreach (var runner in runners)
         {
             yield return runner.Path;

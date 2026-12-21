@@ -47,26 +47,43 @@ static int Execute(Command command)
         return 0;
     }
 
-    Check[]? checks = null;
-    if (command.Subject != null || command.Verb == "inspect")
+    if (command.Report || command.Filtered)
     {
-        checks = Discovery.Scan(workspace, runners).Select(runners, command.Subject);
-        if (checks.Length == 0) throw new InvalidOperationException("No matching checks.");
-        if (command.Verb == "inspect")
+        var inspection = new Inspection(workspace.Root, runners);
+        var index = Discovery.Scan(workspace, runners, inspection, command.Depth);
+        inspection.Complete(index);
+        if (command.Report) return inspection.Write(command, index, workspace);
+
+        var impact = command.Since == null ? null : Impact.Since(workspace.Root, command.Since, inspection, index);
+        var profile = Selection.Load(workspace.Root, command.Profile);
+        var selected = index.Checks.Where(c => (impact == null || impact.Checks.Contains(c)) &&
+            profile.Matches(inspection.Details(c), command)).ToArray();
+        if (command.Verb == "affected")
         {
-            var results = checks.Select(c => new {
-                project = c.Runner.Owner.Name, mode = c.Runner.Mode.ToString(), framework = c.Runner.Framework,
-                kind = c.Kind, type = c.Type, method = c.Method, file = Path.GetRelativePath(workspace.Root, c.File),
-                line = c.Line, subjects = c.Subjects
-            });
-            if (command.Json) Print(results);
-            else foreach (var c in results)
-                Console.WriteLine(c.kind == "file" ? $"file       {c.framework}  {c.file}" :
-                    $"{c.kind,-10} {c.type}.{c.method}  {c.file}:{c.line}");
+            var rows = selected.Select(inspection.Details).ToArray();
+            if (command.Json) Print(new { schemaVersion = 1, impact!.Files, impact.All, impact.Reason, checks = rows });
+            else
+            {
+                Console.WriteLine(impact!.Reason);
+                foreach (var row in rows) Console.WriteLine($"{row.Type}.{row.Method}  {row.File}:{row.Line}");
+            }
             return 0;
         }
+        if (impact is { Files.Length: 0 })
+        {
+            if (command.Json) Print(new ExecutionPlan([]));
+            else Console.WriteLine("No changes.");
+            return 0;
+        }
+        var filtered = index with { Checks = selected };
+        var matches = filtered.Select(runners, command.Subject);
+        if (matches.Length == 0) throw new InvalidOperationException("No matching checks.");
+        var full = impact?.All == true && selected.Length == index.Checks.Length && command.Subject == null;
+        return Run(command, workspace.Root, runners, full ? null : matches, workspace);
     }
 
+    var checks = command.Subject == null ? null :
+        Discovery.Scan(workspace, runners, depth: command.Depth).Select(runners, command.Subject);
     return Run(command, workspace.Root, runners, checks, workspace);
 }
 
@@ -85,13 +102,21 @@ static Runner[] Select(Command command, Runner[] runners)
 
 static int Run(Command command, string root, Runner[] runners, Check[]? checks, Workspace? workspace)
 {
-    var plan = ExecutionPlan.Create(command, runners, checks, Path.Combine(root, "obj", "inlay", "Verification.slnx"));
+    var directory = Path.Combine(root, "obj", "inlay", "reports", Guid.NewGuid().ToString("N"));
+    var plan = ExecutionPlan.Create(command, runners, checks, Path.Combine(root, "obj", "inlay", "Verification.slnx"), directory);
     if (command.DryRun)
     {
         if (command.Json) Print(plan);
         else foreach (var step in plan.Steps) Console.WriteLine(step.Executable + " " + string.Join(" ", step.Arguments));
         return 0;
     }
+    if (command.Verb == "verify" || command.Record)
+        return Results.Run(command, workspace!, runners, directory, () => ExecutePlan(command, root, runners, checks, workspace, plan));
+    return ExecutePlan(command, root, runners, checks, workspace, plan);
+}
+
+static int ExecutePlan(Command command, string root, Runner[] runners, Check[]? checks, Workspace? workspace, ExecutionPlan plan)
+{
     var lastBuild = plan.Steps.LastOrDefault(s => s.Arguments[0] == "build");
     foreach (var step in plan.Steps)
     {
