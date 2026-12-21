@@ -1,6 +1,7 @@
 <Project>
   <PropertyGroup>
     <InlayBuildImported>true</InlayBuildImported>
+    <InlaySupportsRunnerVerification>true</InlaySupportsRunnerVerification>
   </PropertyGroup>
   <ItemGroup Condition="'$(InlayProject)' == '' and '$(InlayGenerated)' != 'true'">
     <InlayCompanion Include="**/*.test.cs;**/*.contract.cs" Exclude="**/bin/**;**/obj/**;$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder)"/>
@@ -60,7 +61,7 @@
       ]]></Code>
     </Task>
   </UsingTask>
-  <Target Name="InlayVerify" AfterTargets="Build" Condition="'$(VerifyOnBuild)' == 'true' and '$(InlayProject)' != '' and '$(TUnitReflectionScanner)' == 'true' and '$(DesignTimeBuild)' != 'true'">
+  <Target Name="InlayVerify" AfterTargets="Build" Condition="'$(VerifyOnBuild)' == 'true' and ('$(InlayProject)' != '' or '$(InlayGenerated)' == 'true') and '$(OutputType)' == 'Exe' and '$(DesignTimeBuild)' != 'true'">
     <PropertyGroup>
       <_InlayResults>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'inlay'))</_InlayResults>
     </PropertyGroup>

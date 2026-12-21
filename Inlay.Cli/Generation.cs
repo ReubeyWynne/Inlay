@@ -77,11 +77,12 @@ internal static class Generation
 
     static Runner CreateRunner(string output, Owner owner, Mode mode, string[] files)
     {
+        var preference = owner.Get("InlayTestFramework", "xunit");
         var (suffix, framework) = mode switch
         {
             Mode.Contract => (".Contracts", "contract"),
-            Mode.Source => (".Tests.Inlay", owner.Get("InlaySourceTestFramework", owner.Get("InlayTestFramework", "tunit"))),
-            _ => (".Tests", owner.Get("InlayTestFramework", "xunit"))
+            Mode.Source => (".Tests.Inlay", owner.Get("InlaySourceTestFramework", preference)),
+            _ => (".Tests", preference)
         };
         var name = owner.Name + suffix;
         var path = Path.Combine(output, name, name + ".csproj");
@@ -115,7 +116,7 @@ internal static class Generation
             props.Add(new XElement("InlayProject", owner.Path));
             reference.SetAttributeValue("ReferenceOutputAssembly", false);
             items.Add(owner.Production.Select(file => Include("Compile", file)));
-            items.Add(Package("Inlay.Build", owner.Version), Package("Inlay.Static", owner.Version),
+            items.Add(Package("Inlay.Static", owner.Version),
                 Package("Inlay.Compilation", owner.Version));
             foreach (var dependency in owner.Get("ProjectReference"))
                 items.Add(ProjectReference(dependency, false));
@@ -133,6 +134,9 @@ internal static class Generation
 
         if (!contract)
         {
+            items.Add(Package("Inlay.Build", owner.Version));
+            if (runner.Framework != "tunit")
+                items.Add(Package("Microsoft.Testing.Extensions.TrxReport", "2.5.2"));
             AddFramework(runner, props, items);
             foreach (var support in owner.Get("TestSupport").Where(InScope))
                 items.Add(Include("Compile", support["FullPath"]));
@@ -152,6 +156,9 @@ internal static class Generation
               <ItemGroup>
                 <_InlayIndexer Include="@(Analyzer)" Condition="'%(Analyzer.Filename)' == 'Inlay.Indexer'" />
               </ItemGroup>
+              <Error Code="INLAY213"
+                     Condition="'$(VerifyOnBuild)' == 'true' and '$(OutputType)' == 'Exe' and '$(InlaySupportsRunnerVerification)' != 'true'"
+                     Text="Update Inlay.Build to match Inlay.Cli before running verification." />
               <Error Code="INLAY211"
                      Condition="'$(_SkipAnalyzers)' == 'true' or '@(_InlayIndexer)' == '' or !Exists('$(InlayIndexPath)')"
                      Text="Inlay requires its indexing analyser. Enable analysers for generated verification projects and rebuild." />
@@ -171,6 +178,7 @@ internal static class Generation
         var owner = runner.Owner;
         if (runner.Framework == "xunit")
         {
+            props.Add(new XElement("UseMicrosoftTestingPlatformRunner", true));
             items.Add(Package("xunit.v3", owner.Get("InlayXunitVersion", "4.0.3")), Include("Using", "Xunit"));
             return;
         }

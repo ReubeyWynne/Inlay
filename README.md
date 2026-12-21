@@ -9,13 +9,19 @@ Keep C# tests beside their subjects. The local .NET tool generates test projects
 
 | File | How Inlay checks it |
 | --- | --- |
-| `Slug.test.cs` | xUnit runs against the production assembly. Standard C# accessibility applies. |
-| `Slug.source.test.cs` | TUnit compiles the source with `TEST` defined. Use this for internal access or CsCheck properties. |
+| `Slug.test.cs` | The runner references the production assembly. Standard C# accessibility applies. |
+| `Slug.source.test.cs` | The runner recompiles the source with `TEST` defined for internal access. |
 | `Slug.contract.cs` | A separate consumer assembly compiles ordinary C# against the production DLL. |
 
-## Try Inlay 0.3.0-preview.3
+## Preview changes
 
-Use the [0.3.0-preview.3 release](https://github.com/ReubeyWynne/Inlay/releases/tag/v0.3.0-preview.3) for this example. See the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md) for the previous CLI syntax.
+Both test modes now default to xUnit. Existing TUnit source companions need `<InlaySourceTestFramework>tunit</InlaySourceTestFramework>` when the assembly tests use xUnit. Teams using TUnit throughout can set `InlayTestFramework` once. Update Inlay.Build and Inlay.Cli together. INLAY213 means a generated runner cannot find the required verification targets.
+
+`dotnet inlay verify` runs each generated xUnit, NUnit and TUnit suite once during the verification build. The [Shiftline workforce planner](samples/Shiftline) demonstrates an assembly test that renders a Hyper page and reports invalid layout constraints during verification.
+
+## Try Inlay 0.3.0-preview.4
+
+Use the [0.3.0-preview.4 release](https://github.com/ReubeyWynne/Inlay/releases/tag/v0.3.0-preview.4) for this example. See the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md) for the previous CLI syntax.
 
 Start with the .NET 11 SDK in an empty directory.
 
@@ -24,8 +30,8 @@ dotnet new sln -n Catalog
 dotnet new classlib -n Catalog -f net11.0
 dotnet sln add Catalog/Catalog.csproj
 dotnet new tool-manifest
-dotnet tool install Inlay.Cli --version 0.3.0-preview.3
-dotnet add Catalog package Inlay.Build --version 0.3.0-preview.3
+dotnet tool install Inlay.Cli --version 0.3.0-preview.4
+dotnet add Catalog package Inlay.Build --version 0.3.0-preview.4
 ```
 
 Set `PrivateAssets="all"` on Inlay.Build. Keep the CLI and library packages at the same version. Select Microsoft.Testing.Platform in the root `global.json`.
@@ -68,7 +74,7 @@ dotnet inlay test Slug.Create
 dotnet inlay test
 ```
 
-Use `dotnet inlay generate` to create `obj/inlay/Verification.slnx` for your editor. Regenerate after adding files. The original solution omits the generated projects. The full test command regenerates them and runs the solution, including existing test projects. `dotnet inlay verify` builds contracts and runs generated suites with TRX diagnostics for source companions.
+Use `dotnet inlay generate` to create `obj/inlay/Verification.slnx` for your editor. Regenerate after adding files. The original solution omits the generated projects. The full test command regenerates them and runs the solution, including existing test projects. `dotnet inlay verify` builds contracts and runs generated assembly and source suites during the build. It reads TRX reports and emits MSBuild diagnostics. To repeat that step manually after generation, run `dotnet build obj/inlay/Verification.slnx -c Release -p:VerifyOnBuild=true`. The production solution alone does not include these runners.
 
 ## Find and run checks for a production symbol
 
@@ -110,14 +116,13 @@ Inlay checks file contents, including source files, project definitions, evaluat
 
 Reference Inlay.Build privately in each owning project. Remove any solution-wide `DefaultItemExcludes` entries for companions. Inlay.Build collects companions before removing them from production compilation. Use `--solution` to select a .slnx file, `--configuration` to override Release and `--framework` to select a target for multi-target projects.
 
-`InlayTestFramework` sets the default framework for both modes. `InlaySourceTestFramework` overrides the source framework. Without either property, assembly tests use xUnit and source tests use TUnit. Use `xunit`, `tunit` or `nunit` for either property. Each framework manages its own fixtures and infrastructure.
+`InlayTestFramework` sets the default framework for both modes. `InlaySourceTestFramework` overrides the source framework. Both modes default to xUnit. Set the shared preference in Directory.Build.props to select one framework across a repository. Use `xunit`, `tunit` or `nunit` for either property. Each framework manages its own fixtures and infrastructure.
 
-For example, this configuration runs NUnit against the production assembly and TUnit against source.
+For example, this configuration runs both kinds of tests with TUnit.
 
 ```xml
 <PropertyGroup>
-  <InlayTestFramework>nunit</InlayTestFramework>
-  <InlaySourceTestFramework>tunit</InlaySourceTestFramework>
+  <InlayTestFramework>tunit</InlayTestFramework>
 </PropertyGroup>
 ```
 
@@ -172,7 +177,7 @@ Rename previous TUnit companions to `*.source.test.cs`. Ordinary `*.test.cs` now
 
 ## Generate inputs with Inlay.CsCheck.
 
-Create a fixture in `Catalog/Slug.source.test.cs` with `using Inlay;`, `using TUnit.Core;`, `using TUnit.Assertions;` and `using TUnit.Assertions.Extensions;`. The generated source runner already includes CsCheck.
+Set `InlaySourceTestFramework` to `tunit` for CsCheck. Create a fixture in `Catalog/Slug.source.test.cs` with `using Inlay;`, `using TUnit.Core;`, `using TUnit.Assertions;` and `using TUnit.Assertions.Extensions;`. The generated source runner already includes CsCheck.
 
 ```csharp
 [Test, ForAll(Iterations = 500)]

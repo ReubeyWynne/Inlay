@@ -1,0 +1,6 @@
+<Project>
+  <!-- Keep the app independent of the packaging defaults in the parent repository. -->
+  <PropertyGroup>
+    <InlayTestFramework>xunit</InlayTestFramework>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,12 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: shiftline
+      POSTGRES_DB: shiftline
+    ports:
+      - "127.0.0.1:5448:5432"
+    volumes:
+      - plans:/var/lib/postgresql/data
+volumes:
+  plans:

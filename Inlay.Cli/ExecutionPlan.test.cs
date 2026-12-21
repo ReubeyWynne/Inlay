@@ -6,6 +6,20 @@ public class ExecutionPlanTests
     static readonly Command Focused = Command.Parse(["test", "Order", "--solution", "Shop.slnx", "--no-build"]);
 
     [Theory]
+    [InlineData("xunit")]
+    [InlineData("tunit")]
+    [InlineData("nunit")]
+    public void VerifyRunsBothModesOnceThroughTheBuild(string framework)
+    {
+        var assembly = new Runner(Owner, Mode.Assembly, framework, "Tests.csproj", []);
+        var source = assembly with { Mode = Mode.Source, Path = "Source.csproj" };
+        var command = Command.Parse(["verify", "--solution", "Shop.slnx"]);
+        var plan = ExecutionPlan.Create(command, [assembly, source], null, "Verification.slnx");
+        Assert.Equal(new[] { "build", "Verification.slnx", "-c", "Release", "-p:VerifyOnBuild=True" },
+            Assert.Single(plan.Steps).Arguments);
+    }
+
+    [Theory]
     [InlineData("xunit", "--filter-method", "Shop.First.Reads")]
     [InlineData("nunit", "--filter", "FullyQualifiedName=Shop.First.Reads")]
     [InlineData("tunit", "--treenode-filter", "/*/Shop/First/Reads")]

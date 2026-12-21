@@ -40,7 +40,7 @@ internal sealed record ExecutionPlan(Step[] Steps)
             var checks = selection?.Where(c => c.Runner == runner).ToArray();
             if (checks is { Length: 0 }) continue;
             if (!verify) Build(runner.Path);
-            if (runner.Mode == Mode.Contract || verify && runner.Mode == Mode.Source && runner.Framework == "tunit") continue;
+            if (runner.Mode == Mode.Contract || verify) continue;
             foreach (var filter in Filters(runner.Framework, checks))
                 steps.Add(new(["test", "--project", runner.Path, "-c", command.Configuration, "--no-build",
                     .. Forward([.. filter, .. command.Arguments])]));
