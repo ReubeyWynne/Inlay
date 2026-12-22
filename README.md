@@ -13,12 +13,21 @@ Keep C# tests beside their subjects. The local .NET tool generates test projects
 | `Slug.source.test.cs` | The runner recompiles the source with `TEST` defined for internal access. |
 | `Slug.contract.cs` | A separate consumer assembly compiles ordinary C# against the production DLL. |
 
-## What’s new in 0.3.0-preview.6
+## What’s new in 0.3.0-preview.7
+
+- [Generate Markdown](#check-behaviour-documentation-in-ci) with source links and expandable verification details. Use `describe --check` in CI to detect stale documentation.
+- **Changed enforcement** — `gaps --enforce` fails when a baseline entry gains verification. Remove the resolved entry so a later regression is visible.
+
+- [Strict gap enforcement](#review-static-gaps) catches new members covered only by type-wide verification. Projects can store strictness, implementation filtering and exclusion patterns in MSBuild.
+- Plain records with no declared members are skipped regardless of their parameter count.
+- `explain` summarises exclusions. Add `--show-excluded` to see each excluded check.
+
+### Preview.6
 
 - [Rerun a single test method](#rerun-one-test-method) with `test --check`, including indexed runs with `--no-build`.
 - `describe` groups examples by companion, explicit production type, Bobcat feature or test fixture. Calling an ID factory no longer puts the example under that factory.
 - **Changed selection** — `[Verifies(typeof(Placement))]` now associates a check with all ordinary methods and properties declared by `Placement`. This includes protected members and future additions. Review existing type-level attributes before accepting changes to your gap baseline.
-- [Exclude plumbing from gaps](#review-static-gaps) with repeatable name patterns. Simple single-value records are skipped automatically.
+- [Exclude plumbing from gaps](#review-static-gaps) with repeatable name patterns. Preview.6 skips simple single-value records automatically.
 
 ### Preview.5
 
@@ -27,13 +36,13 @@ Keep C# tests beside their subjects. The local .NET tool generates test projects
 - [Record results](#record-a-verification-run) to see individual cases and identify stale runs.
 - [Choose checks](#select-checks-by-metadata-or-changes) by category, infrastructure profile or Git changes.
 
-### Upgrading from preview.5
+### Upgrading from preview.6
 
 Run these commands from the directory containing your tool manifest. Replace `Catalog` with each production project that owns checks.
 
 ```sh
-dotnet tool update Inlay.Cli --version 0.3.0-preview.6
-dotnet add Catalog package Inlay.Build --version 0.3.0-preview.6
+dotnet tool update Inlay.Cli --version 0.3.0-preview.7
+dotnet add Catalog package Inlay.Build --version 0.3.0-preview.7
 dotnet inlay test
 ```
 
@@ -45,9 +54,9 @@ Both test modes now default to xUnit. Existing TUnit source companions need `<In
 
 `dotnet inlay verify` runs each generated xUnit, NUnit and TUnit suite once during the verification build. The [Shiftline workforce planner](samples/Shiftline) demonstrates an assembly test that renders a Hyper page and reports invalid layout constraints during verification.
 
-## Try Inlay 0.3.0-preview.6
+## Try Inlay 0.3.0-preview.7
 
-The commands below use the preview.6 packages from NuGet. For an unpublished build, [build Inlay from source](#build-and-verify-inlay-from-source). See the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md) for the previous CLI syntax.
+The commands below use the preview.7 packages from NuGet. For an unpublished build, [build Inlay from source](#build-and-verify-inlay-from-source). See the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md) for the previous CLI syntax.
 
 Start with the .NET 11 SDK in an empty directory.
 
@@ -56,8 +65,8 @@ dotnet new sln -n Catalog
 dotnet new classlib -n Catalog -f net11.0
 dotnet sln add Catalog/Catalog.csproj
 dotnet new tool-manifest
-dotnet tool install Inlay.Cli --version 0.3.0-preview.6
-dotnet add Catalog package Inlay.Build --version 0.3.0-preview.6
+dotnet tool install Inlay.Cli --version 0.3.0-preview.7
+dotnet add Catalog package Inlay.Build --version 0.3.0-preview.7
 ```
 
 Set `PrivateAssets="all"` on Inlay.Build. Keep the CLI and library packages at the same version. Select Microsoft.Testing.Platform in the root `global.json`.
@@ -118,7 +127,25 @@ dotnet inlay inspect Program --json
 
 `describe --json` returns schema version 1. Each check includes its project, framework, mode, relative source location, description, categories, associations, fixtures and infrastructure requirements. Declarations include namespaces, signatures and Roslyn documentation IDs. Use those IDs to distinguish overloads. `inspect --json` retains its array of checks.
 
-`explain` lists the checks selected for a symbol and those excluded within the requested project scope. Direct references, companion filenames and explicit associations have separate provenance. Repeat `[Verifies]` on a method or class when an HTTP call hides the real subjects. Inlay cannot infer a request's path through a running application. Add `--depth 1` to a live query or focused test to follow calls into test helpers. The maximum is five levels. Indexed `--no-build` selection uses the default depth of zero.
+`explain` lists selected checks and counts exclusions within the requested project scope. Use `--show-excluded` for the full text list. The versioned JSON report always includes the excluded checks. Direct references, companion filenames and explicit associations have separate provenance. Repeat `[Verifies]` on a method or class when an HTTP call hides the real subjects. Inlay cannot infer a request's path through a running application. Add `--depth 1` to a live query or focused test to follow calls into test helpers. The maximum is five levels. Indexed `--no-build` selection uses the default depth of zero.
+
+### Check behaviour documentation in CI
+
+Generate the document locally, review the diff and commit it alongside the tests.
+
+```sh
+dotnet inlay describe --output docs/behaviours.md
+```
+
+Each example links to the check’s declaration and line number. Links are relative to the output file, or to the solution directory for Markdown printed to standard output. Expand **Verification details** to see the group’s frameworks, fixtures, requirements, categories and explicitly associated subjects. Names such as `an_admin_reads_JSON` become “An admin reads JSON”. Authored display names and XML summaries retain their wording.
+
+Use the same project and subject filters in CI.
+
+```sh
+dotnet inlay describe --output docs/behaviours.md --check
+```
+
+The check returns a non-zero exit code for a missing or outdated file and never writes to the destination. Line-ending differences are ignored. Moving a declaration can change a source link. Regenerate without `--check` to update the file. Markdown describes discovery and stays independent of the last test run.
 
 ### Try it with Shiftline
 
@@ -148,15 +175,33 @@ With Docker running, use `dotnet inlay verify` and then `dotnet inlay describe -
 ```sh
 dotnet inlay gaps --access internal
 dotnet inlay gaps --exclude 'Shared.*Id' --exclude 'Host.Routing.BuildUrl'
-dotnet inlay gaps --write-baseline inlay.gaps
-dotnet inlay gaps --baseline inlay.gaps --enforce
+dotnet inlay gaps --strict --write-baseline inlay.gaps
+dotnet inlay gaps --strict --baseline inlay.gaps --enforce
 ```
 
 The default surface includes public and protected types, ordinary methods and properties. `--access internal` includes internal declarations and `--access all` includes private ones. Generated declarations, auto-properties and empty methods are excluded. Only direct references and explicit verification clear a gap. A companion filename alone does not demonstrate that a behaviour ran. Use `--depth` to identify indirect links through helpers.
 
-Single-parameter records with no declared members and a single declaration are treated as data wrappers. Each `--exclude` pattern matches a fully qualified type or member name, case-sensitively. Use `*` for any sequence and `?` for one character. A matching type excludes its members. Use the same exclusions when writing and enforcing a baseline. Exclusions affect the gap report only.
+By default, `[Verifies(typeof(Placement))]` clears gaps for the type’s declared methods and properties. The report counts members that rely on this alone (`typeOnlyCount` in JSON) after access and exclusion filters, before applying a baseline. Use `--strict` to list them as **Type-level verification only**. A direct reference or an explicit member association still clears the gap. This changes gap reporting only. Focused test selection stays the same.
 
-Each baseline line identifies a project and symbol. Review changes before committing the file. Enforcement returns a non-zero exit code for gaps outside the baseline. This is a static association check and makes no claim about line or branch coverage.
+For CI, write and enforce the baseline with `--strict` as shown above. A new member on an already verified type will then fail enforcement until it has member-specific evidence or you explicitly accept it in the baseline.
+
+Records with a single declaration and no declared members are treated as data, regardless of parameter count. Add `--skip-implementations` to omit overrides and interface implementations, including static interface methods. This can hide application logic, so review what it removes before using it in CI.
+
+Store the gap policy in the production project or `Directory.Build.props` so local and CI runs use the same patterns.
+
+```xml
+<PropertyGroup>
+  <InlayGapsStrict>true</InlayGapsStrict>
+  <InlayGapsSkipImplementations>true</InlayGapsSkipImplementations>
+  <InlayGapExclusions>Shared.*Id;Host.Routing.BuildUrl</InlayGapExclusions>
+</PropertyGroup>
+```
+
+Both switches default to `false`. A project setting enables the policy for that owner. The corresponding command-line flag enables it for every selected project. With these settings, local and CI runs can omit both flags.
+
+Each project applies its own semicolon-separated patterns. Repeated `--exclude` options add patterns to every selected project. Patterns match fully qualified type or member names case-sensitively. Use `*` for any sequence and `?` for one character. A matching type excludes its members. Use the same access and filtering options when writing and enforcing a baseline.
+
+Each baseline line identifies a project and symbol. Review changes before committing the file. Enforcement returns a non-zero exit code for new gaps and resolved entries. The JSON `resolved` array lists baseline keys for declarations that now have sufficient evidence under the selected policy. Remove those lines after review so losing a check later fails CI. Entries outside the selected scope, removed symbols and excluded declarations are left alone. This is a static association check and makes no claim about line or branch coverage.
 
 ### Record a verification run
 
@@ -213,7 +258,7 @@ Use `[Verifies(typeof(Slug), nameof(Slug.Create))]` on a fixture or method when 
 
 Inspection and planning can generate projects and restore packages. A dry run prints the commands without running a build or tests. Arguments following `--` go directly to the selected runners. Scope framework-specific options to a compatible runner.
 
-Use `[Verifies(typeof(Placement))]` when a check is intended to verify the whole type, for example through HTTP. Run `dotnet inlay explain Placement.Scaffold` to see the attribute location. The `explicit-type` reason records that intent separately from a `direct` reference. It clears the static gap without proving execution. Inherited members and nested types retain their own associations. To limit verification to one protected member, use `[Verifies(typeof(Placement), "Scaffold")]`.
+Use `[Verifies(typeof(Placement))]` when a check is intended to verify the whole type, for example through HTTP. Run `dotnet inlay explain Placement.Scaffold` to see the attribute location. The `explicit-type` reason records that intent separately from a `direct` reference. It clears the default static gap without proving execution. Use `gaps --strict` to require member-specific evidence. Inherited members and nested types retain their own associations. To limit verification to one protected member, use `[Verifies(typeof(Placement), "Scaffold")]`.
 
 ### Rerun one test method
 

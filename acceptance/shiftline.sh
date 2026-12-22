@@ -20,6 +20,13 @@ dotnet inlay test --check PlanTests.SundayBelongsToPreviousYear --no-build
 dotnet inlay describe --json > after.json
 dotnet inlay describe --format markdown --output after.md
 cmp before.md after.md
+dotnet inlay describe --output docs/behaviours.md
+dotnet inlay describe --output docs/behaviours.md --check
+grep -F '(../Planning/Plan.test.cs#L' docs/behaviours.md
+grep -F '<summary>Verification details</summary>' docs/behaviours.md
+echo 'stale' >> docs/behaviours.md
+if dotnet inlay describe --output docs/behaviours.md --check; then exit 1; fi
+grep -Fx 'stale' docs/behaviours.md
 echo '// stale' >> Planning/Plan.cs
 dotnet inlay describe --json > stale.json
 python3 - <<'PY'

@@ -28,7 +28,7 @@ jobs:
         if: matrix.fixture == 'hyper'
         with:
           repository: ReubeyWynne/hyperwidgets
-          ref: b737adc17b288e111ae77bbe4590a5e16334109c
+          ref: 70fecb70782ae497b90013c2a0aa9d2b123664f3
           path: consumer
           persist-credentials: false
       - name: Configure the pinned consumer with two owners

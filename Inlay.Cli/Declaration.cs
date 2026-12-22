@@ -7,18 +7,28 @@ namespace Inlay.Cli;
 
 internal sealed record Gap(string Key, string Subject, string File, int Line, string Reason);
 internal sealed record Declaration([property: JsonIgnore] string ProjectPath, string ProjectFile, string Project, string Namespace,
-    string Id, string TypeId, string Name, string Signature, string File, int Line, int EndLine, string Access, bool Trivial)
+    string Id, string TypeId, string Name, string Signature, string File, int Line, int EndLine, string Access, bool Trivial,
+    [property: JsonIgnore] bool Skipped)
 {
-    public static IEnumerable<Declaration> Read(Owner owner, Compilation compilation, string root)
+    public static bool Enabled(Owner owner, string property) =>
+        bool.TryParse(owner.Get(property, "false"), out var enabled) ? enabled :
+            throw new ArgumentException($"{owner.Name}: {property} must be true or false.");
+
+    public static IEnumerable<Declaration> Read(Owner owner, Compilation compilation, string root, bool skipImplementations)
     {
         var files = owner.Production.ToHashSet();
         foreach (var type in compilation.GetSymbolsWithName(_ => true, SymbolFilter.Type).OfType<INamedTypeSymbol>())
         {
             if (type.GetDocumentationCommentId() is not { } typeId) continue;
+            var implementations = skipImplementations
+                ? type.AllInterfaces.SelectMany(i => i.GetMembers()).Select(type.FindImplementationForInterfaceMember)
+                    .ToHashSet(SymbolEqualityComparer.Default)
+                : null;
             foreach (var symbol in type.GetMembers().Prepend(type))
             {
                 if (symbol.IsImplicitlyDeclared || symbol.GetDocumentationCommentId() is not { } id ||
                     symbol is not (IMethodSymbol { MethodKind: MethodKind.Ordinary } or IPropertySymbol) && !ReferenceEquals(symbol, type)) continue;
+                var skipped = implementations != null && (symbol.IsOverride || implementations.Contains(symbol));
                 var source = symbol.DeclaringSyntaxReferences.FirstOrDefault(r => files.Contains(r.SyntaxTree.FilePath));
                 if (source == null || source.SyntaxTree.FilePath.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase) ||
                     source.SyntaxTree.FilePath.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase) ||
@@ -26,7 +36,7 @@ internal sealed record Declaration([property: JsonIgnore] string ProjectPath, st
                 var trivial = source.GetSyntax() switch
                 {
                     ParameterSyntax => true,
-                    RecordDeclarationSyntax { ParameterList.Parameters.Count: 1, Members.Count: 0 }
+                    RecordDeclarationSyntax { Members.Count: 0 }
                         when type.DeclaringSyntaxReferences.Length == 1 => true,
                     PropertyDeclarationSyntax { AccessorList: { } list } => list.Accessors.All(a => a.Body == null && a.ExpressionBody == null),
                     MethodDeclarationSyntax { Body.Statements.Count: 0 } => true,
@@ -42,27 +52,46 @@ internal sealed record Declaration([property: JsonIgnore] string ProjectPath, st
                 yield return new(owner.Path, Path.GetRelativePath(root, owner.Path).Replace('\\', '/'), owner.Name, type.ContainingNamespace.IsGlobalNamespace ? "" : type.ContainingNamespace.ToDisplayString(),
                     id, typeId, typeId[2..] + (ReferenceEquals(symbol, type) ? "" : "." + symbol.Name), symbol.ToDisplayString(),
                     Path.GetRelativePath(root, source.SyntaxTree.FilePath).Replace('\\', '/'),
-                    span.StartLinePosition.Line + 1, span.EndLinePosition.Line + 1, access, trivial);
+                    span.StartLinePosition.Line + 1, span.EndLinePosition.Line + 1, access, trivial, skipped);
             }
         }
     }
 
-    public static Gap[] Gaps(Declaration[] declarations, IEnumerable<Behaviour> checks, string access, string[] exclusions)
+    public static (Gap[] Gaps, int TypeOnlyCount, string[] Resolved) Gaps(Declaration[] declarations, IEnumerable<Behaviour> checks,
+        Command command, Owner[] owners)
     {
         var links = checks.SelectMany(c => c.Associations).ToLookup(a => (a.Project, a.Id));
+        var baseline = command.Baseline == null ? [] : System.IO.File.ReadAllLines(command.Baseline).ToHashSet(StringComparer.Ordinal);
+        var resolved = new List<string>();
+        var policies = owners.ToDictionary(o => o.Path, o => (
+            Strict: command.Strict || Enabled(o, "InlayGapsStrict"),
+            Exclusions: o.Get("InlayGapExclusions", "")
+                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Concat(command.GapExclusions).ToArray()));
         var gaps = new List<Gap>();
+        var typeOnlyCount = 0;
         foreach (var declaration in declarations)
         {
-            if (declaration.Trivial || access == "public" && declaration.Access != "public" ||
-                access == "internal" && declaration.Access == "all") continue;
-            if (exclusions.Any(pattern => FileSystemName.MatchesSimpleExpression(pattern, declaration.Name, false) ||
+            if (declaration.Skipped || declaration.Trivial || command.Access == "public" && declaration.Access != "public" ||
+                command.Access == "internal" && declaration.Access == "all") continue;
+            var policy = policies[declaration.ProjectPath];
+            if (policy.Exclusions.Any(pattern => FileSystemName.MatchesSimpleExpression(pattern, declaration.Name, false) ||
                 FileSystemName.MatchesSimpleExpression(pattern, declaration.TypeId.AsSpan(2), false))) continue;
             var evidence = links[(declaration.ProjectFile, declaration.Id)];
-            if (evidence.Any(a => a.Association is "direct" or "explicit" or "explicit-type")) continue;
-            var reason = evidence.Any(a => a.Association == "helper") ? "Indirect references only" :
+            var key = declaration.ProjectFile + ":" + declaration.Id;
+            var verified = evidence.Any(a => a.Association is "direct" or "explicit");
+            var typeOnly = !verified && evidence.Any(a => a.Association == "explicit-type");
+            if (typeOnly) typeOnlyCount++;
+            if (verified || typeOnly && !policy.Strict)
+            {
+                if (baseline.Contains(key)) resolved.Add(key);
+                continue;
+            }
+            if (baseline.Contains(key)) continue;
+            var reason = typeOnly ? "Type-level verification only" : evidence.Any(a => a.Association == "helper") ? "Indirect references only" :
                 evidence.Any() ? "Companion association only" : "No associated checks";
-            gaps.Add(new(declaration.ProjectFile + ":" + declaration.Id, declaration.Name, declaration.File, declaration.Line, reason));
+            gaps.Add(new(key, declaration.Name, declaration.File, declaration.Line, reason));
         }
-        return [.. gaps];
+        return ([.. gaps], typeOnlyCount, [.. resolved.Order(StringComparer.Ordinal)]);
     }
 }
