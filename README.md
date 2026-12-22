@@ -16,7 +16,7 @@ Keep C# tests beside their subjects. The local .NET tool generates test projects
 ## What’s new in 0.3.0-preview.6
 
 - [Rerun a single test method](#rerun-one-test-method) with `test --check`, including indexed runs with `--no-build`.
-- `describe` groups examples by companion, explicit production type or test fixture. Calling an ID factory no longer puts the example under that factory.
+- `describe` groups examples by companion, explicit production type, Bobcat feature or test fixture. Calling an ID factory no longer puts the example under that factory.
 - **Changed selection** — `[Verifies(typeof(Placement))]` now associates a check with all ordinary methods and properties declared by `Placement`. This includes protected members and future additions. Review existing type-level attributes before accepting changes to your gap baseline.
 - [Exclude plumbing from gaps](#review-static-gaps) with repeatable name patterns. Simple single-value records are skipped automatically.
 
@@ -114,7 +114,7 @@ dotnet inlay explain Plan.Decide
 dotnet inlay inspect Program --json
 ```
 
-`describe` groups declarations by their companion type, then the first explicitly verified type, then the test fixture. It uses framework display names, descriptions, XML summaries and finally the method name. Counts from inline data are static estimates. Dynamic sources can have an unknown case count. Markdown omits run-specific data so it can be checked in. An output path ending in `.md` selects Markdown by default.
+`describe` groups declarations by their companion type, then the first explicitly verified type, then the Bobcat feature title or test fixture. It uses framework display names, descriptions, XML summaries and finally the method name. Counts from inline data are static estimates. Dynamic sources can have an unknown case count. Markdown omits run-specific data so it can be checked in. An output path ending in `.md` selects Markdown by default.
 
 `describe --json` returns schema version 1. Each check includes its project, framework, mode, relative source location, description, categories, associations, fixtures and infrastructure requirements. Declarations include namespaces, signatures and Roslyn documentation IDs. Use those IDs to distinguish overloads. `inspect --json` retains its array of checks.
 
@@ -260,6 +260,8 @@ For example, this configuration runs both kinds of tests with TUnit.
 Set `InlayNUnitVersion` and `InlayNUnitAdapterVersion` to override the NUnit packages. Focused runs select the fixture and method. NUnit expands all cases of a selected parameterised method.
 
 The [scheduling example](https://github.com/ReubeyWynne/Inlay/tree/main/acceptance/Scheduling) uses an ordinary xUnit class fixture to start PostgreSQL with Testcontainers and host the application with Alba. A request invokes a Wolverine handler that persists an allocation with Marten. Because HTTP hides the handler invocation, the test declares its subject with `[Verifies]`. The runner handles setup and disposal for both full and focused runs.
+
+The [Bobcat specification](acceptance/Scheduling/AssigningWork.test.cs) uses the same host through `WolverineSpec`. Add `Bobcat.Xunit` and `WolverineFx.Bobcat` as `TestPackageReference` items. Keep the xUnit runner and mark each example with `[Fact]`. Bobcat sends the command and checks the stored Marten document. Inlay reads the class’s `[BobcatFeature]` title into the JSON `feature` field. The title affects presentation only. Use `dotnet inlay test --check AssigningWork.an_assignment_records_the_engineer` to rerun that example.
 
 `doctor` reports unclaimed MSBuild items (INLAY201), production leaks (INLAY202), test methods in support files (INLAY204) and conflicting owners (INLAY209). Files excluded from all evaluated items are invisible.
 

@@ -8,7 +8,7 @@ namespace Inlay.Cli;
 internal sealed record Link(string Project, string Subject, string Id, string Association, string File, int Line, string? Via);
 internal sealed record Behaviour(string Project, string Mode, string Framework, string Kind, string Type, string Method,
     string File, int Line, string[] Subjects, Link[] Associations, Fixture[] Fixtures, string[] Requires,
-    string Description, int? Cases, string[] Categories, Outcome[]? Results = null);
+    string Description, int? Cases, string[] Categories, Outcome[]? Results = null, string? Feature = null);
 
 internal sealed class Inspection(string root, Runner[] runners)
 {
@@ -52,10 +52,13 @@ internal sealed class Inspection(string root, Runner[] runners)
         var associations = evidence.Distinct().OrderBy(a => a.File, StringComparer.Ordinal).ThenBy(a => a.Line)
             .ThenBy(a => a.Id, StringComparer.Ordinal).ToArray();
         var infrastructure = method == null ? new Infrastructure([], []) : Infrastructure.Read(method);
+        var feature = method?.ContainingType.GetAttributes().FirstOrDefault(a =>
+            a.AttributeClass?.ToDisplayString() == "Bobcat.BobcatFeatureAttribute");
         return new(runner.Owner.Name, runner.Mode.ToString(), runner.Framework, check.Kind, check.Type, check.Method,
             Relative(check.File), check.Line, associations.Select(a => a.Subject).Distinct().Order(StringComparer.Ordinal).ToArray(),
             associations, infrastructure.Fixtures, infrastructure.Requires,
-            method == null ? check.Method : Describe(method), method == null ? null : Cases(method, check.Kind), method == null ? [] : Selection.Tags(method));
+            method == null ? check.Method : Describe(method), method == null ? null : Cases(method, check.Kind), method == null ? [] : Selection.Tags(method),
+            Feature: feature?.ConstructorArguments.FirstOrDefault().Value as string);
     }
 
     static int? Cases(IMethodSymbol method, string kind)
@@ -209,7 +212,7 @@ internal sealed class Inspection(string root, Runner[] runners)
     static string Heading(Behaviour check) =>
         check.Associations.FirstOrDefault(a => a.Association == "companion")?.Subject ??
         check.Associations.FirstOrDefault(a => a.Association == "explicit" && a.Id.StartsWith("T:", StringComparison.Ordinal))?.Subject ??
-        check.Type;
+        check.Feature ?? check.Type;
 
     static string Document(Behaviour[] rows, bool markdown, string verification)
     {

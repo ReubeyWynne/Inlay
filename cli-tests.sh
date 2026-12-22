@@ -48,7 +48,7 @@ public class Plumbing
 CS
 cat > Other/Workflow.source.test.cs <<'CS'
 namespace Other;
-public class Bobcat
+public class WorkflowTests
 {
     [Fact] public void UsesHelper() => Assert.Equal(42, Plumbing.New());
     [Fact, Verifies(typeof(Plumbing), nameof(Plumbing.New))]
@@ -146,7 +146,7 @@ dotnet inlay explain Counter.Scaffold --json > explained.json
 dotnet inlay gaps --project Other --json > gaps.json
 dotnet inlay gaps --project Other --exclude 'Other.Plumb*' --json > excluded.json
 dotnet inlay describe --project Other --format markdown > behaviours.md
-grep -Fx '## Other.Bobcat' behaviours.md
+grep -Fx '## Other.WorkflowTests' behaviours.md
 grep -Fx '## Other.Plumbing' behaviours.md
 dotnet inlay inspect Counter.Value --project Other --depth 1 --json > live.json
 dotnet inlay inspect Shift.Duration --project Scheduling --json > nunit.json
