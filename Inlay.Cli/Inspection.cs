@@ -139,7 +139,7 @@ internal sealed class Inspection(string root, Runner[] runners)
             .ThenBy(s => s.Id, StringComparer.Ordinal).Where(s => targets == null ||
                 targets.Any(i => index.Subjects[i].Project == s.ProjectPath &&
                     (index.Subjects[i].Id == s.Id || index.Subjects[i].Id == s.TypeId))).ToArray();
-        var gaps = Declaration.Gaps(declarations, checks.Values, command.Access);
+        var gaps = Declaration.Gaps(declarations, checks.Values, command.Access, command.GapExclusions);
         string Json(object value) => JsonSerializer.Serialize(value, JsonSerializerOptions.Web);
         string output;
         int status = 0;
@@ -206,6 +206,11 @@ internal sealed class Inspection(string root, Runner[] runners)
         return status;
     }
 
+    static string Heading(Behaviour check) =>
+        check.Associations.FirstOrDefault(a => a.Association == "companion")?.Subject ??
+        check.Associations.FirstOrDefault(a => a.Association == "explicit" && a.Id.StartsWith("T:", StringComparison.Ordinal))?.Subject ??
+        check.Type;
+
     static string Document(Behaviour[] rows, bool markdown, string verification)
     {
         var lines = new List<string>();
@@ -220,8 +225,7 @@ internal sealed class Inspection(string root, Runner[] runners)
                 lines.Add($"Last run {results.Max(c => c.Finished):u} · {results.Count(c => c.OutcomeName == "Passed")} passed · " +
                     $"{results.Count(c => c.OutcomeName == "Failed")} failed · {results.Sum(c => c.DurationMs):0.##} ms");
             else lines.Add("Discovery only. No verification claimed.");
-            foreach (var group in project.GroupBy(c => c.Associations.FirstOrDefault(a => a.Association == "companion")?.Subject
-                ?? c.Associations.FirstOrDefault()?.Subject ?? c.Type).OrderBy(g => g.Key, StringComparer.Ordinal))
+            foreach (var group in project.GroupBy(Heading).OrderBy(g => g.Key, StringComparer.Ordinal))
             {
                 lines.Add("");
                 lines.Add((markdown ? "## " : "  ") + group.Key);

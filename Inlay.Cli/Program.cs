@@ -10,12 +10,12 @@ if (args is ["--help"] or ["-h"])
 try
 {
     var command = Command.Parse(args);
-    if (command.NoBuild && command.Subject != null)
+    if (command.NoBuild && command.Focused)
     {
         var build = BuildIndex.Read(command) ?? throw new InvalidOperationException(
             "Missing or stale discovery index. Run dotnet inlay test before --no-build.");
         var runners = Select(command, build.Runners);
-        var checks = build.Index.Select(runners, command.Subject);
+        var checks = build.Index.Select(runners, command.Subject, command.CheckName);
         return Run(command, Path.GetDirectoryName(command.Solution)!, runners, checks, null);
     }
     MSBuildLocator.RegisterDefaults();
@@ -76,14 +76,14 @@ static int Execute(Command command)
             return 0;
         }
         var filtered = index with { Checks = selected };
-        var matches = filtered.Select(runners, command.Subject);
+        var matches = filtered.Select(runners, command.Subject, command.CheckName);
         if (matches.Length == 0) throw new InvalidOperationException("No matching checks.");
-        var full = impact?.All == true && selected.Length == index.Checks.Length && command.Subject == null;
+        var full = impact?.All == true && selected.Length == index.Checks.Length && !command.Focused;
         return Run(command, workspace.Root, runners, full ? null : matches, workspace);
     }
 
-    var checks = command.Subject == null ? null :
-        Discovery.Scan(workspace, runners, depth: command.Depth).Select(runners, command.Subject);
+    var checks = !command.Focused ? null :
+        Discovery.Scan(workspace, runners, depth: command.Depth).Select(runners, command.Subject, command.CheckName);
     return Run(command, workspace.Root, runners, checks, workspace);
 }
 

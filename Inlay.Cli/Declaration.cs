@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using System.Text.Json.Serialization;
@@ -25,6 +26,8 @@ internal sealed record Declaration([property: JsonIgnore] string ProjectPath, st
                 var trivial = source.GetSyntax() switch
                 {
                     ParameterSyntax => true,
+                    RecordDeclarationSyntax { ParameterList.Parameters.Count: 1, Members.Count: 0 }
+                        when type.DeclaringSyntaxReferences.Length == 1 => true,
                     PropertyDeclarationSyntax { AccessorList: { } list } => list.Accessors.All(a => a.Body == null && a.ExpressionBody == null),
                     MethodDeclarationSyntax { Body.Statements.Count: 0 } => true,
                     _ => false
@@ -44,7 +47,7 @@ internal sealed record Declaration([property: JsonIgnore] string ProjectPath, st
         }
     }
 
-    public static Gap[] Gaps(Declaration[] declarations, IEnumerable<Behaviour> checks, string access)
+    public static Gap[] Gaps(Declaration[] declarations, IEnumerable<Behaviour> checks, string access, string[] exclusions)
     {
         var links = checks.SelectMany(c => c.Associations).ToLookup(a => (a.Project, a.Id));
         var gaps = new List<Gap>();
@@ -52,8 +55,10 @@ internal sealed record Declaration([property: JsonIgnore] string ProjectPath, st
         {
             if (declaration.Trivial || access == "public" && declaration.Access != "public" ||
                 access == "internal" && declaration.Access == "all") continue;
+            if (exclusions.Any(pattern => FileSystemName.MatchesSimpleExpression(pattern, declaration.Name, false) ||
+                FileSystemName.MatchesSimpleExpression(pattern, declaration.TypeId.AsSpan(2), false))) continue;
             var evidence = links[(declaration.ProjectFile, declaration.Id)];
-            if (evidence.Any(a => a.Association is "direct" or "explicit")) continue;
+            if (evidence.Any(a => a.Association is "direct" or "explicit" or "explicit-type")) continue;
             var reason = evidence.Any(a => a.Association == "helper") ? "Indirect references only" :
                 evidence.Any() ? "Companion association only" : "No associated checks";
             gaps.Add(new(declaration.ProjectFile + ":" + declaration.Id, declaration.Name, declaration.File, declaration.Line, reason));

@@ -3,6 +3,9 @@ namespace Inlay.Cli;
 internal sealed record Command(string Verb, string? Subject, string Solution, string Configuration,
     string? Framework, string? Project, bool Json, bool DryRun, bool NoBuild, string[] Arguments)
 {
+    public string? CheckName { get; init; }
+    public bool Focused => Subject != null || CheckName != null;
+    public string[] GapExclusions { get; init; } = [];
     public int Depth { get; init; }
     public string Format { get; init; } = "text";
     public string? Output { get; init; }
@@ -21,9 +24,9 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
     public const string Usage = """
         dotnet inlay generate | doctor | inspect [subject] | explain <subject> | test [subject] | verify
         dotnet inlay affected [--since origin/main] [--json]
-        dotnet inlay test [--record] [--affected] [--category name] [--exclude-category name] [--profile name]
+        dotnet inlay test [--check Type.Method] [--record] [--affected] [--category name] [--exclude-category name] [--profile name]
         dotnet inlay describe [subject] [--format text|markdown|json] [--output path]
-        dotnet inlay gaps [subject] [--access public|internal|all] [--baseline path | --write-baseline path] [--enforce]
+        dotnet inlay gaps [subject] [--exclude pattern] [--access public|internal|all] [--baseline path | --write-baseline path] [--enforce]
           --depth 0..5  follow calls to test helpers during live discovery
           --solution <file.slnx>  --configuration <name>  --framework <tfm>
           --project <name or path>  --json  --dry-run  --no-build  -- <runner arguments>
@@ -37,6 +40,8 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
         var report = verb is "describe" or "explain" or "gaps" or "inspect";
         if (!report && verb is not ("test" or "verify" or "generate" or "doctor" or "affected"))
             throw new ArgumentException(Usage);
+        string? checkName = null;
+        var exclusions = new List<string>();
         var depth = 0;
         string? output = null, baseline = null, writeBaseline = null, category = null, exclude = null, profile = null;
         string? since = verb == "affected" ? "origin/main" : null;
@@ -55,6 +60,8 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
                 case "--solution": solution = Value(); break;
                 case "--configuration": configuration = Value(); break;
                 case "--framework": framework = Value(); break;
+                case "--check" when verb == "test" && checkName == null: checkName = Value(); break;
+                case "--exclude" when verb == "gaps": exclusions.Add(Value()); break;
                 case "--record" when verb == "test": record = true; break;
                 case "--affected" when verb == "test": since ??= "origin/main"; break;
                 case "--since" when verb is "test" or "affected": since = Value(); break;
@@ -83,6 +90,8 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
                     break;
             }
         }
+        if (checkName != null && (subject != null || !checkName.Contains('.') || checkName.StartsWith('.') || checkName.EndsWith('.')))
+            throw new ArgumentException("Use --check Type.Method without a production subject.");
         if (noBuild && record) throw new ArgumentException("Recording results requires a build.");
         if (noBuild && (category != null || exclude != null || profile != null || since != null))
             throw new ArgumentException("Metadata and change filters require live discovery.");
@@ -105,7 +114,7 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
         }
         return new(verb, subject, Path.GetFullPath(solution), configuration, framework, project, json, dry, noBuild, pass)
         {
-            Depth = depth, Format = format, Output = output, Access = access,
+            CheckName = checkName, GapExclusions = [.. exclusions], Depth = depth, Format = format, Output = output, Access = access,
             Baseline = baseline, Enforce = enforce, WriteBaseline = writeBaseline,
             Category = category, ExcludeCategory = exclude, Profile = profile, Since = since, Record = record
         };
