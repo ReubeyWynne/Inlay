@@ -8,7 +8,7 @@ namespace Inlay.Cli;
 internal sealed record Link(string Project, string Subject, string Id, string Association, string File, int Line, string? Via);
 internal sealed record Behaviour(string Project, string Mode, string Framework, string Kind, string Type, string Method,
     string File, int Line, string[] Subjects, Link[] Associations, Fixture[] Fixtures, string[] Requires,
-    string Description, int? Cases, string[] Categories, Outcome[]? Results = null);
+    string Description, int? Cases, string[] Categories, Outcome[]? Results = null, string? Feature = null);
 
 internal sealed class Inspection(string root, Runner[] runners)
 {
@@ -52,10 +52,13 @@ internal sealed class Inspection(string root, Runner[] runners)
         var associations = evidence.Distinct().OrderBy(a => a.File, StringComparer.Ordinal).ThenBy(a => a.Line)
             .ThenBy(a => a.Id, StringComparer.Ordinal).ToArray();
         var infrastructure = method == null ? new Infrastructure([], []) : Infrastructure.Read(method);
+        var feature = method?.ContainingType.GetAttributes().FirstOrDefault(a =>
+            a.AttributeClass?.ToDisplayString() == "Bobcat.BobcatFeatureAttribute");
         return new(runner.Owner.Name, runner.Mode.ToString(), runner.Framework, check.Kind, check.Type, check.Method,
             Relative(check.File), check.Line, associations.Select(a => a.Subject).Distinct().Order(StringComparer.Ordinal).ToArray(),
             associations, infrastructure.Fixtures, infrastructure.Requires,
-            method == null ? check.Method : Describe(method), method == null ? null : Cases(method, check.Kind), method == null ? [] : Selection.Tags(method));
+            method == null ? check.Method : Describe(method), method == null ? null : Cases(method, check.Kind), method == null ? [] : Selection.Tags(method),
+            Feature: feature?.ConstructorArguments.FirstOrDefault().Value as string);
     }
 
     static int? Cases(IMethodSymbol method, string kind)
@@ -139,7 +142,7 @@ internal sealed class Inspection(string root, Runner[] runners)
             .ThenBy(s => s.Id, StringComparer.Ordinal).Where(s => targets == null ||
                 targets.Any(i => index.Subjects[i].Project == s.ProjectPath &&
                     (index.Subjects[i].Id == s.Id || index.Subjects[i].Id == s.TypeId))).ToArray();
-        var gaps = Declaration.Gaps(declarations, checks.Values, command.Access);
+        var gaps = Declaration.Gaps(declarations, checks.Values, command.Access, command.GapExclusions);
         string Json(object value) => JsonSerializer.Serialize(value, JsonSerializerOptions.Web);
         string output;
         int status = 0;
@@ -206,6 +209,11 @@ internal sealed class Inspection(string root, Runner[] runners)
         return status;
     }
 
+    static string Heading(Behaviour check) =>
+        check.Associations.FirstOrDefault(a => a.Association == "companion")?.Subject ??
+        check.Associations.FirstOrDefault(a => a.Association == "explicit" && a.Id.StartsWith("T:", StringComparison.Ordinal))?.Subject ??
+        check.Feature ?? check.Type;
+
     static string Document(Behaviour[] rows, bool markdown, string verification)
     {
         var lines = new List<string>();
@@ -220,8 +228,7 @@ internal sealed class Inspection(string root, Runner[] runners)
                 lines.Add($"Last run {results.Max(c => c.Finished):u} · {results.Count(c => c.OutcomeName == "Passed")} passed · " +
                     $"{results.Count(c => c.OutcomeName == "Failed")} failed · {results.Sum(c => c.DurationMs):0.##} ms");
             else lines.Add("Discovery only. No verification claimed.");
-            foreach (var group in project.GroupBy(c => c.Associations.FirstOrDefault(a => a.Association == "companion")?.Subject
-                ?? c.Associations.FirstOrDefault()?.Subject ?? c.Type).OrderBy(g => g.Key, StringComparer.Ordinal))
+            foreach (var group in project.GroupBy(Heading).OrderBy(g => g.Key, StringComparer.Ordinal))
             {
                 lines.Add("");
                 lines.Add((markdown ? "## " : "  ") + group.Key);

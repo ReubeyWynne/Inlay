@@ -36,7 +36,25 @@ cat > Other/Other.csproj <<'XML'
 </Project>
 XML
 dotnet sln Sample.slnx add Other/Other.csproj
-echo 'namespace Other; public class Counter { public int Value => 42; }' > Other/Counter.cs
+echo 'namespace Other; public class Counter { public int Value => 42; protected int Scaffold() => 1; }' > Other/Counter.cs
+cat > Other/Plumbing.cs <<'CS'
+namespace Other;
+public record GrantId(Guid Value);
+public class Plumbing
+{
+    public static int New() => 42;
+    protected int Scaffold() => 2;
+}
+CS
+cat > Other/Workflow.source.test.cs <<'CS'
+namespace Other;
+public class WorkflowTests
+{
+    [Fact] public void UsesHelper() => Assert.Equal(42, Plumbing.New());
+    [Fact, Verifies(typeof(Plumbing), nameof(Plumbing.New))]
+    public void NamedMember() => Assert.Equal(42, Plumbing.New());
+}
+CS
 cat > Other/Counter.test.cs <<'CS'
 namespace Other;
 public class First
@@ -120,10 +138,29 @@ for name in Buffer Other Scheduling; do
 done
 test -s "$assembly_index"
 if [[ "$source_index" -nt source-time ]]; then echo "Unchanged source runner was reindexed"; exit 1; fi
+dotnet inlay test --check Other.Explicit.ViaHelper --no-build
+dotnet inlay test --check First.ReadsValue --no-build --dry-run --json > named.json
+if dotnet inlay test --check Missing.ReadsValue --no-build --dry-run; then exit 1; fi
+dotnet inlay test Counter.Scaffold --no-build --dry-run --json > protected.json
+dotnet inlay explain Counter.Scaffold --json > explained.json
+dotnet inlay gaps --project Other --json > gaps.json
+dotnet inlay gaps --project Other --exclude 'Other.Plumb*' --json > excluded.json
+dotnet inlay describe --project Other --format markdown > behaviours.md
+grep -Fx '## Other.WorkflowTests' behaviours.md
+grep -Fx '## Other.Plumbing' behaviours.md
 dotnet inlay inspect Counter.Value --project Other --depth 1 --json > live.json
 dotnet inlay inspect Shift.Duration --project Scheduling --json > nunit.json
 python3 - <<'PYTEST'
 import json
+def read(name): return json.load(open(name + ".json"))
+assert len(read("named")["steps"]) == 1
+assert any("First/ReadsValue" in a for a in read("named")["steps"][0]["arguments"])
+assert "Other.Explicit.ViaHelper" in read("protected")["steps"][0]["arguments"]
+selected = read("explained")["selected"]
+assert len(selected) == 1 and selected[0]["reasons"][0]["association"] == "explicit-type"
+gaps = {g["subject"] for g in read("gaps")["gaps"]}
+assert "Other.Plumbing.Scaffold" in gaps and "Other.Counter.Scaffold" not in gaps and "Other.GrantId" not in gaps
+assert "Other.Plumbing.Scaffold" not in {g["subject"] for g in read("excluded")["gaps"]}
 checks = json.load(open("live.json"))
 helper = next(c for c in checks if c['method'] == 'ViaHelper')
 assert {'explicit', 'helper', 'companion'} <= {a['association'] for a in helper['associations']}
@@ -176,6 +213,7 @@ reject_stale_index
 mv saved Other/Counter.test.cs
 touch Other/Counter.test.cs
 sed -i 's/ReadsValue() { }/ReadsValue() { throw new Exception(); }/' Other/Counter.test.cs
+dotnet inlay test --check First.ReadsValue
 dotnet inlay test Counter.Value
 sed -i 's/ReadsValue() { throw new Exception(); }/ReadsValue() { }/' Other/Counter.test.cs
 sed -i 's/Assert.NotNull(new object())/throw new Exception("unexpected example")/' Buffer/Slug.test.cs

@@ -29,3 +29,18 @@ dotnet inlay test
 dotnet inlay inspect AllocateEngineerHandler.Handle --json > checks.json
 python3 -c 'import json; checks=json.load(open("checks.json")); assert [c["method"] for c in checks] == ["AllocationPersistsTheEngineer"], checks'
 dotnet inlay test AllocateEngineerHandler.Handle --no-build
+dotnet inlay describe --format markdown > behaviours.md
+grep -Fx '## Assign work to an engineer' behaviours.md
+dotnet inlay test --check AssigningWork.an_assignment_records_the_engineer --no-build
+dotnet inlay test --check AssigningWork.an_assignment_records_the_engineer --record
+dotnet inlay describe --json > report.json
+python3 - <<'PY'
+import json
+report = json.load(open("report.json"))
+assert report["verification"] == "recorded"
+spec, = [c for c in report["checks"] if c["results"]]
+assert spec["method"] == "an_assignment_records_the_engineer"
+assert spec["feature"] == "Assign work to an engineer"
+assert any(f["type"].endswith("SchedulingFixture") for f in spec["fixtures"])
+assert [case["outcomeName"] for case in spec["results"]] == ["Passed"]
+PY

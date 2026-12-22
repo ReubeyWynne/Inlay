@@ -33,11 +33,27 @@ internal sealed record CheckIndex(Subject[] Subjects, IndexedCheck[] Checks)
         return this with { Checks = [.. Checks, .. external] };
     }
 
-    public Check[] Select(Runner[] runners, string? subject)
+    public Check[] Select(Runner[] runners, string? subject, string? checkName = null)
     {
         var byPath = runners.ToDictionary(r => r.Path);
         var selected = subject == null ? null : Resolve(subject, runners);
-        var matches = Matching(runners, selected)
+        var candidates = Matching(runners, selected);
+        if (checkName != null)
+        {
+            var separator = checkName.LastIndexOf('.');
+            var type = checkName[..separator];
+            var method = checkName[(separator + 1)..];
+            var named = candidates.Where(c => c.Kind is not ("file" or "contract") && c.Method == method &&
+                (c.Type == type || c.Type.EndsWith("." + type, StringComparison.Ordinal))).ToArray();
+            if (named.Length == 0) throw new InvalidOperationException($"Unknown check '{checkName}'.");
+            if (named.Length > 1)
+            {
+                var options = named.Select(c => $"{c.Type}.{c.Method} ({byPath[c.Runner].Owner.Name}, {c.File}:{c.Line})");
+                throw new InvalidOperationException($"Ambiguous check '{checkName}'. Matches: {string.Join(", ", options)}.");
+            }
+            candidates = named;
+        }
+        var matches = candidates
             .Select(c => new Check(byPath[c.Runner], c.Type, c.Method, c.File, c.Line, c.Kind,
                 c.Subjects.Select(i => Subjects[i].Name).Distinct().Order(StringComparer.Ordinal).ToArray()))
             .ToArray();

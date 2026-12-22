@@ -11,6 +11,9 @@ public class InspectionTests
         Assert.Equal(expected, Inspection.Humanise(input));
 
     [Theory]
+    [InlineData("test", "--check", "MissingType")]
+    [InlineData("test", "--check", "Fixture.Example", "Other")]
+    [InlineData("test", "--check", "Fixture.Example", "--check", "Fixture.Other")]
     [InlineData("explain", "--json")]
     [InlineData("inspect", "--depth", "6")]
     [InlineData("test", "--category", "unit", "--no-build")]

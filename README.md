@@ -13,20 +13,27 @@ Keep C# tests beside their subjects. The local .NET tool generates test projects
 | `Slug.source.test.cs` | The runner recompiles the source with `TEST` defined for internal access. |
 | `Slug.contract.cs` | A separate consumer assembly compiles ordinary C# against the production DLL. |
 
-## What’s new in 0.3.0-preview.5
+## What’s new in 0.3.0-preview.6
+
+- [Rerun a single test method](#rerun-one-test-method) with `test --check`, including indexed runs with `--no-build`.
+- `describe` groups examples by companion, explicit production type, Bobcat feature or test fixture. Calling an ID factory no longer puts the example under that factory.
+- **Changed selection** — `[Verifies(typeof(Placement))]` now associates a check with all ordinary methods and properties declared by `Placement`. This includes protected members and future additions. Review existing type-level attributes before accepting changes to your gap baseline.
+- [Exclude plumbing from gaps](#review-static-gaps) with repeatable name patterns. Simple single-value records are skipped automatically.
+
+### Preview.5
 
 - [Describe tested behaviour](#explore-tested-behaviour) in plain text, Markdown or versioned JSON. Use `explain` to trace a selection to a source line, companion file or explicit association.
 - [Review gaps](#review-static-gaps) and keep existing gaps in a baseline while CI checks new code.
 - [Record results](#record-a-verification-run) to see individual cases and identify stale runs.
 - [Choose checks](#select-checks-by-metadata-or-changes) by category, infrastructure profile or Git changes.
 
-### Upgrading from preview.4
+### Upgrading from preview.5
 
 Run these commands from the directory containing your tool manifest. Replace `Catalog` with each production project that owns checks.
 
 ```sh
-dotnet tool update Inlay.Cli --version 0.3.0-preview.5
-dotnet add Catalog package Inlay.Build --version 0.3.0-preview.5
+dotnet tool update Inlay.Cli --version 0.3.0-preview.6
+dotnet add Catalog package Inlay.Build --version 0.3.0-preview.6
 dotnet inlay test
 ```
 
@@ -38,9 +45,9 @@ Both test modes now default to xUnit. Existing TUnit source companions need `<In
 
 `dotnet inlay verify` runs each generated xUnit, NUnit and TUnit suite once during the verification build. The [Shiftline workforce planner](samples/Shiftline) demonstrates an assembly test that renders a Hyper page and reports invalid layout constraints during verification.
 
-## Try Inlay 0.3.0-preview.5
+## Try Inlay 0.3.0-preview.6
 
-The commands below use the preview.5 packages from NuGet. For an unpublished build, [build Inlay from source](#build-and-verify-inlay-from-source). See the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md) for the previous CLI syntax.
+The commands below use the preview.6 packages from NuGet. For an unpublished build, [build Inlay from source](#build-and-verify-inlay-from-source). See the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md) for the previous CLI syntax.
 
 Start with the .NET 11 SDK in an empty directory.
 
@@ -49,8 +56,8 @@ dotnet new sln -n Catalog
 dotnet new classlib -n Catalog -f net11.0
 dotnet sln add Catalog/Catalog.csproj
 dotnet new tool-manifest
-dotnet tool install Inlay.Cli --version 0.3.0-preview.5
-dotnet add Catalog package Inlay.Build --version 0.3.0-preview.5
+dotnet tool install Inlay.Cli --version 0.3.0-preview.6
+dotnet add Catalog package Inlay.Build --version 0.3.0-preview.6
 ```
 
 Set `PrivateAssets="all"` on Inlay.Build. Keep the CLI and library packages at the same version. Select Microsoft.Testing.Platform in the root `global.json`.
@@ -107,7 +114,7 @@ dotnet inlay explain Plan.Decide
 dotnet inlay inspect Program --json
 ```
 
-`describe` groups declarations by their companion type, falling back to an associated subject or the test fixture. It uses framework display names, descriptions, XML summaries and finally the method name. Counts from inline data are static estimates. Dynamic sources can have an unknown case count. Markdown omits run-specific data so it can be checked in. An output path ending in `.md` selects Markdown by default.
+`describe` groups declarations by their companion type, then the first explicitly verified type, then the Bobcat feature title or test fixture. It uses framework display names, descriptions, XML summaries and finally the method name. Counts from inline data are static estimates. Dynamic sources can have an unknown case count. Markdown omits run-specific data so it can be checked in. An output path ending in `.md` selects Markdown by default.
 
 `describe --json` returns schema version 1. Each check includes its project, framework, mode, relative source location, description, categories, associations, fixtures and infrastructure requirements. Declarations include namespaces, signatures and Roslyn documentation IDs. Use those IDs to distinguish overloads. `inspect --json` retains its array of checks.
 
@@ -140,11 +147,14 @@ With Docker running, use `dotnet inlay verify` and then `dotnet inlay describe -
 
 ```sh
 dotnet inlay gaps --access internal
+dotnet inlay gaps --exclude 'Shared.*Id' --exclude 'Host.Routing.BuildUrl'
 dotnet inlay gaps --write-baseline inlay.gaps
 dotnet inlay gaps --baseline inlay.gaps --enforce
 ```
 
 The default surface includes public and protected types, ordinary methods and properties. `--access internal` includes internal declarations and `--access all` includes private ones. Generated declarations, auto-properties and empty methods are excluded. Only direct references and explicit verification clear a gap. A companion filename alone does not demonstrate that a behaviour ran. Use `--depth` to identify indirect links through helpers.
+
+Single-parameter records with no declared members and a single declaration are treated as data wrappers. Each `--exclude` pattern matches a fully qualified type or member name, case-sensitively. Use `*` for any sequence and `?` for one character. A matching type excludes its members. Use the same exclusions when writing and enforcing a baseline. Exclusions affect the gap report only.
 
 Each baseline line identifies a project and symbol. Review changes before committing the file. Enforcement returns a non-zero exit code for gaps outside the baseline. This is a static association check and makes no claim about line or branch coverage.
 
@@ -197,11 +207,23 @@ dotnet inlay test Slug.Create --no-build
 dotnet inlay test --project Catalog -- --filter-trait Category=Integration
 ```
 
-Roslyn resolves direct references in a check. A matching companion filename associates the whole file with its type. A member query selects checks that reference that member. Supply a qualified name to disambiguate types or a Roslyn documentation ID to select one overload. A member name includes all its overloads.
+Roslyn resolves direct references in a check. A matching companion filename associates the whole file with its type. A member query selects checks that reference that member or explicitly verify it or its declaring type. Supply a qualified name to disambiguate types or a Roslyn documentation ID to select one overload. A member name includes all its overloads.
 
 Use `[Verifies(typeof(Slug), nameof(Slug.Create))]` on a fixture or method when a helper hides the call. Inspection lists declarations and their locations. A theory can produce multiple cases at runtime. A contract compiles with its entire consumer project.
 
 Inspection and planning can generate projects and restore packages. A dry run prints the commands without running a build or tests. Arguments following `--` go directly to the selected runners. Scope framework-specific options to a compatible runner.
+
+Use `[Verifies(typeof(Placement))]` when a check is intended to verify the whole type, for example through HTTP. Run `dotnet inlay explain Placement.Scaffold` to see the attribute location. The `explicit-type` reason records that intent separately from a `direct` reference. It clears the static gap without proving execution. Inherited members and nested types retain their own associations. To limit verification to one protected member, use `[Verifies(typeof(Placement), "Scaffold")]`.
+
+### Rerun one test method
+
+```sh
+dotnet inlay test --check PlacementTests.RejectsInvalidPlacement
+dotnet inlay test --check PlacementTests.RejectsInvalidPlacement --no-build
+dotnet inlay test --check Host.PlacementTests.RejectsInvalidPlacement --project Host --dry-run --json
+```
+
+Use the C# class and method names from `inspect`. Matching is case-sensitive. Include the namespace or scope the project if several declarations match. Inlay rejects missing and ambiguous matches. Choose either a production subject or `--check`. The selected framework runs all cases of a parameterised method. The indexed form requires a current index from a full or project run.
 
 ### Repeat focused runs with --no-build
 
@@ -238,6 +260,8 @@ For example, this configuration runs both kinds of tests with TUnit.
 Set `InlayNUnitVersion` and `InlayNUnitAdapterVersion` to override the NUnit packages. Focused runs select the fixture and method. NUnit expands all cases of a selected parameterised method.
 
 The [scheduling example](https://github.com/ReubeyWynne/Inlay/tree/main/acceptance/Scheduling) uses an ordinary xUnit class fixture to start PostgreSQL with Testcontainers and host the application with Alba. A request invokes a Wolverine handler that persists an allocation with Marten. Because HTTP hides the handler invocation, the test declares its subject with `[Verifies]`. The runner handles setup and disposal for both full and focused runs.
+
+The [Bobcat specification](acceptance/Scheduling/AssigningWork.test.cs) uses the same host through `WolverineSpec`. Add `Bobcat.Xunit` and `WolverineFx.Bobcat` as `TestPackageReference` items. Keep the xUnit runner and mark each example with `[Fact]`. Bobcat sends the command and checks the stored Marten document. Inlay reads the class’s `[BobcatFeature]` title into the JSON `feature` field. The title affects presentation only. Use `dotnet inlay test --check AssigningWork.an_assignment_records_the_engineer` to rerun that example.
 
 `doctor` reports unclaimed MSBuild items (INLAY201), production leaks (INLAY202), test methods in support files (INLAY204) and conflicting owners (INLAY209). Files excluded from all evaluated items are invisible.
 

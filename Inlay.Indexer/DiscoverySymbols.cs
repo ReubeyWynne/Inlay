@@ -96,6 +96,13 @@ internal sealed class DiscoverySymbols
                     if (members.Length == 0) throw new InvalidOperationException($"Unknown [Verifies] member {type}.{member} on {method}.");
                     foreach (var match in members) Add(match, "explicit", source);
                 }
+                else
+                {
+                    foreach (var symbol in type.OriginalDefinition.GetMembers())
+                        if (symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary } or IPropertySymbol &&
+                            Lookup(symbol) is { } memberTarget)
+                            Add(memberTarget, "explicit-type", source, target.Name);
+                }
             }
         }
 

@@ -20,6 +20,14 @@ public class CheckIndexTests
         ]);
 
     [Fact]
+    public void CheckNamesRequireOneDeclarationInScope()
+    {
+        Assert.Throws<InvalidOperationException>(() => Index.Select([Shop, Other], null, "Tests.Text"));
+        Assert.Throws<InvalidOperationException>(() => Index.Select([Shop], null, "ests.Text"));
+        Assert.Equal("Text", Assert.Single(Index.Select([Shop], null, "Tests.Text")).Method);
+    }
+
+    [Fact]
     public void DocumentationIdSelectsOneOverload() =>
         Assert.Equal("Number", Assert.Single(Index.Select([Shop, Other], "M:Shop.Cart.Add(System.Int32)")).Method);
 
