@@ -59,7 +59,7 @@ dotnet tool restore
 time dotnet inlay doctor
 time dotnet inlay test
 time dotnet inlay inspect Kit.DataGrid --project Hyper.UI --json > grid.json
-python3 -c 'import json; c=json.load(open("grid.json")); print([x["method"] for x in c]); assert len(c) == 4 and any(x["file"].endswith("Pager.test.cs") for x in c)'
+python3 -c 'import json; c=json.load(open("grid.json")); print([x["method"] for x in c]); assert len(c) == 7 and any(x["file"].endswith("Pager.test.cs") for x in c)'
 time dotnet inlay test Kit.DataGrid --project Hyper.UI --no-build
 time dotnet inlay inspect Hyper.Patch.Combine --project Hyper --json > patch.json
 python3 -c 'import json; c=json.load(open("patch.json")); assert len(c) == 6 and len({x["framework"] for x in c}) > 1, c'
