@@ -163,6 +163,14 @@ cp Other/Counter.cs counter.saved
 sed -i 's/protected int Scaffold/public int Later() => 7; protected int Scaffold/' Other/Counter.cs
 if dotnet inlay gaps --project Other --strict --skip-implementations --baseline strict.txt --enforce --json > introduced.json; then exit 1; fi
 mv counter.saved Other/Counter.cs
+cp Other/Other.csproj project.saved
+sed -i '/<InlayGapExclusions>/a\    <InlayGapsStrict>true</InlayGapsStrict><InlayGapsSkipImplementations>true</InlayGapsSkipImplementations>' Other/Other.csproj
+dotnet inlay gaps --project Other --baseline strict.txt --enforce
+cp Other/Counter.source.test.cs check.saved
+sed -i 's/nameof(Counter.Value)/"Scaffold"/' Other/Counter.source.test.cs
+if dotnet inlay gaps --project Other --baseline strict.txt --enforce --json > resolved.json; then exit 1; fi
+mv check.saved Other/Counter.source.test.cs
+mv project.saved Other/Other.csproj
 dotnet inlay gaps --project Other --exclude 'Other.Plumb*' --json > excluded.json
 dotnet inlay describe --project Other --format markdown > behaviours.md
 grep -Fx '## Other.WorkflowTests' behaviours.md
@@ -186,6 +194,8 @@ assert "Other.Counter.Scaffold" in {g["subject"] for g in strict}
 assert not any(g["subject"] == "Other.Plumbing.ToString" for g in strict)
 overload, = [g for g in strict if g["subject"] == "Other.Plumbing.From"]
 assert "System.String" in overload["key"]
+assert read("resolved")["gaps"] == []
+assert read("resolved")["resolved"] == ["Other/Other.csproj:M:Other.Counter.Scaffold"]
 new, = read("introduced")["gaps"]
 assert new["subject"] == "Other.Counter.Later" and new["reason"] == "Type-level verification only"
 assert "Other.Plumbing.Scaffold" in gaps and "Other.Counter.Scaffold" not in gaps and "Other.GrantId" not in gaps

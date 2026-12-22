@@ -10,7 +10,7 @@ internal sealed record Behaviour(string Project, string Mode, string Framework, 
     string File, int Line, string[] Subjects, Link[] Associations, Fixture[] Fixtures, string[] Requires,
     string Description, int? Cases, string[] Categories, Outcome[]? Results = null, string? Feature = null);
 
-internal sealed class Inspection(string root, Runner[] runners, bool skipImplementations)
+internal sealed class Inspection(string root, Runner[] runners, Command options)
 {
     readonly Dictionary<IndexedCheck, Behaviour> checks = [];
     readonly Dictionary<string, Runner> byPath = runners.ToDictionary(r => r.Path);
@@ -22,8 +22,10 @@ internal sealed class Inspection(string root, Runner[] runners, bool skipImpleme
 
     public void Production(Owner owner, Compilation compilation)
     {
-        if (runners.Any(r => r.Owner.Path == owner.Path))
-            surface.AddRange(Declaration.Read(owner, compilation, root, skipImplementations));
+        if (!runners.Any(r => r.Owner.Path == owner.Path)) return;
+        var skip = options.SkipImplementations || (options.Verb is "describe" or "gaps" &&
+            Declaration.Enabled(owner, "InlayGapsSkipImplementations"));
+        surface.AddRange(Declaration.Read(owner, compilation, root, skip));
     }
 
     public void Record(IndexedCheck check, IMethodSymbol? method, List<Evidence> evidence)
@@ -99,7 +101,9 @@ internal sealed class Inspection(string root, Runner[] runners, bool skipImpleme
     {
         var words = Regex.Split(name, @"_+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])");
         return string.Join(" ", words.Where(w => w.Length > 0).Select((w, i) =>
-            i == 0 || w.Length > 1 && w.All(char.IsUpper) ? w : char.ToLowerInvariant(w[0]) + w[1..]));
+            w is "Cant" or "cant" ? (i == 0 ? "Cannot" : "cannot") :
+            i == 0 ? char.ToUpperInvariant(w[0]) + w[1..] :
+            w.Length > 1 && w.All(char.IsUpper) ? w : char.ToLowerInvariant(w[0]) + w[1..]));
     }
 
     public IndexedCheck[] Changes(string file, CheckIndex index, (int Start, int End)[] ranges)
@@ -142,7 +146,7 @@ internal sealed class Inspection(string root, Runner[] runners, bool skipImpleme
             .ThenBy(s => s.Id, StringComparer.Ordinal).Where(s => targets == null ||
                 targets.Any(i => index.Subjects[i].Project == s.ProjectPath &&
                     (index.Subjects[i].Id == s.Id || index.Subjects[i].Id == s.TypeId))).ToArray();
-        (Gap[] Gaps, int TypeOnlyCount) ReportGaps() => Declaration.Gaps(declarations, checks.Values, command, workspace.Owners);
+        (Gap[] Gaps, int TypeOnlyCount, string[] Resolved) ReportGaps() => Declaration.Gaps(declarations, checks.Values, command, workspace.Owners);
         string Json(object value) => JsonSerializer.Serialize(value, JsonSerializerOptions.Web);
         string output;
         int status = 0;
@@ -174,18 +178,16 @@ internal sealed class Inspection(string root, Runner[] runners, bool skipImpleme
                 }
                 break;
             case "gaps":
-                var (gaps, typeOnlyCount) = ReportGaps();
+                var (gaps, typeOnlyCount, resolved) = ReportGaps();
                 if (command.WriteBaseline != null)
                     File.WriteAllLines(command.WriteBaseline, gaps.Select(g => g.Key).Order(StringComparer.Ordinal));
-                var baseline = command.Baseline == null ? [] : File.ReadAllLines(command.Baseline).ToHashSet(StringComparer.Ordinal);
-                var remaining = gaps.Where(g => !baseline.Contains(g.Key)).ToArray();
-                status = command.Enforce && remaining.Length > 0 ? 1 : 0;
-                output = command.Json ? Json(new { schemaVersion = 1, gaps = remaining, typeOnlyCount })
-                    : string.Join("\n", remaining.Select(g => $"{g.File}:{g.Line}  {g.Subject}  {g.Reason}"));
+                status = command.Enforce && (gaps.Length > 0 || resolved.Length > 0) ? 1 : 0;
+                output = command.Json ? Json(new { schemaVersion = 1, gaps, typeOnlyCount, resolved })
+                    : string.Join("\n", gaps.Select(g => $"{g.File}:{g.Line}  {g.Subject}  {g.Reason}")
+                        .Concat(resolved.Select(key => $"Resolved baseline entry — remove {key}")));
                 if (!command.Json && typeOnlyCount > 0)
                     output = (output.Length == 0 ? "" : output + "\n") +
-                        $"Members with type-level verification only: {typeOnlyCount}" +
-                        (command.Strict ? "" : " (use --strict to report them)");
+                        $"Members with type-level verification only: {typeOnlyCount}";
                 break;
             default:
                 var verification = "discovered";
@@ -202,8 +204,16 @@ internal sealed class Inspection(string root, Runner[] runners, bool skipImpleme
                         namespaces = declarations.Where(d => d.ProjectPath == o.Path).Select(d => d.Namespace)
                             .Distinct().Order(StringComparer.Ordinal) });
                 output = command.Json ? Json(new { schemaVersion = 1, verification, projects, checks = rows,
-                    declarations, gaps = ReportGaps().Gaps }) : Document(rows, command.Format == "markdown", verification);
+                    declarations, gaps = ReportGaps().Gaps })
+                    : command.Format == "markdown" ? Markdown.Render(rows, root, command.Output)
+                    : Document(rows, verification);
                 break;
+        }
+        if (command.CheckOutput)
+        {
+            if (File.Exists(command.Output) && File.ReadAllText(command.Output).ReplaceLineEndings("\n") == output + "\n") return 0;
+            Console.Error.WriteLine($"Missing or stale documentation: {command.Output}. Regenerate without --check.");
+            return 1;
         }
         if (command.Output == null) Console.WriteLine(output);
         else
@@ -214,17 +224,17 @@ internal sealed class Inspection(string root, Runner[] runners, bool skipImpleme
         return status;
     }
 
-    static string Heading(Behaviour check) =>
+    internal static string Heading(Behaviour check) =>
         check.Associations.FirstOrDefault(a => a.Association == "companion")?.Subject ??
         check.Associations.FirstOrDefault(a => a.Association == "explicit" && a.Id.StartsWith("T:", StringComparison.Ordinal))?.Subject ??
         check.Feature ?? check.Type;
 
-    static string Document(Behaviour[] rows, bool markdown, string verification)
+    static string Document(Behaviour[] rows, string verification)
     {
         var lines = new List<string>();
         foreach (var project in rows.GroupBy(c => c.Project).OrderBy(g => g.Key, StringComparer.Ordinal))
         {
-            lines.Add((markdown ? "# " : "") + project.Key);
+            lines.Add(project.Key);
             var count = project.All(c => c.Cases != null) ? $" · {project.Sum(c => c.Cases)} cases" : "";
             lines.Add($"Discovered {project.Count()} examples{count}");
             var results = project.SelectMany(c => c.Results ?? []).ToArray();
@@ -236,8 +246,8 @@ internal sealed class Inspection(string root, Runner[] runners, bool skipImpleme
             foreach (var group in project.GroupBy(Heading).OrderBy(g => g.Key, StringComparer.Ordinal))
             {
                 lines.Add("");
-                lines.Add((markdown ? "## " : "  ") + group.Key);
-                lines.AddRange(group.Select(c => (markdown ? "- " : "    • ") + c.Description));
+                lines.Add("  " + group.Key);
+                lines.AddRange(group.Select(c => "    • " + c.Description));
             }
         }
         return string.Join("\n", lines);

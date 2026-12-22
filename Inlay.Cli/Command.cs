@@ -12,6 +12,7 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
     public string Access { get; init; } = "public";
     public string? Baseline { get; init; }
     public string? WriteBaseline { get; init; }
+    public bool CheckOutput { get; init; }
     public bool Strict { get; init; }
     public bool SkipImplementations { get; init; }
     public bool ShowExcluded { get; init; }
@@ -28,7 +29,7 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
         dotnet inlay generate | doctor | inspect [subject] | explain <subject> [--show-excluded] | test [subject] | verify
         dotnet inlay affected [--since origin/main] [--json]
         dotnet inlay test [--check Type.Method] [--record] [--affected] [--category name] [--exclude-category name] [--profile name]
-        dotnet inlay describe [subject] [--format text|markdown|json] [--output path]
+        dotnet inlay describe [subject] [--format text|markdown|json] [--output path] [--check]
         dotnet inlay gaps [subject] [--strict] [--skip-implementations] [--exclude pattern] [--access public|internal|all] [--baseline path | --write-baseline path] [--enforce]
           --depth 0..5  follow calls to test helpers during live discovery
           --solution <file.slnx>  --configuration <name>  --framework <tfm>
@@ -49,7 +50,7 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
         string? output = null, baseline = null, writeBaseline = null, category = null, exclude = null, profile = null;
         string? since = verb == "affected" ? "origin/main" : null;
         string format = "text", access = "public";
-        bool strict = false, skipImplementations = false, showExcluded = false;
+        bool checkOutput = false, strict = false, skipImplementations = false, showExcluded = false;
         bool enforce = false, record = false;
         string? subject = null, solution = null, framework = null, project = null;
         string configuration = "Release";
@@ -73,6 +74,7 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
                 case "--exclude-category" when verb == "test": exclude = Value(); break;
                 case "--profile" when verb == "test": profile = Value(); break;
                 case "--write-baseline" when verb == "gaps": writeBaseline = Value(); break;
+                case "--check" when verb == "describe": checkOutput = true; break;
                 case "--format" when verb == "describe": format = Value(); break;
                 case "--output" when verb == "describe": output = Value(); break;
                 case "--access" when verb == "gaps": access = Value(); break;
@@ -110,6 +112,8 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
             throw new ArgumentException(Usage);
         if (json && format == "markdown") throw new ArgumentException("Choose either Markdown or JSON.");
         if (output?.EndsWith(".md", StringComparison.OrdinalIgnoreCase) == true && format == "text") format = "markdown";
+        if (checkOutput && (output == null || format != "markdown" || json))
+            throw new ArgumentException("Use describe --check with --output and Markdown.");
         json |= format == "json";
         if (json && !dry && !report && verb is not ("doctor" or "affected"))
             throw new ArgumentException("Use --json with inspect, doctor or --dry-run.");
@@ -122,7 +126,7 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
         return new(verb, subject, Path.GetFullPath(solution), configuration, framework, project, json, dry, noBuild, pass)
         {
             CheckName = checkName, GapExclusions = [.. exclusions], Depth = depth, Format = format, Output = output, Access = access,
-            Strict = strict, SkipImplementations = skipImplementations, ShowExcluded = showExcluded,
+            CheckOutput = checkOutput, Strict = strict, SkipImplementations = skipImplementations, ShowExcluded = showExcluded,
             Baseline = baseline, Enforce = enforce, WriteBaseline = writeBaseline,
             Category = category, ExcludeCategory = exclude, Profile = profile, Since = since, Record = record
         };

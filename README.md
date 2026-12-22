@@ -13,13 +13,16 @@ Keep C# tests beside their subjects. The local .NET tool generates test projects
 | `Slug.source.test.cs` | The runner recompiles the source with `TEST` defined for internal access. |
 | `Slug.contract.cs` | A separate consumer assembly compiles ordinary C# against the production DLL. |
 
-## Unreleased
+## What’s new in 0.3.0-preview.7
 
-- [Strict gap enforcement](#review-static-gaps) catches new members covered only by type-wide verification. Projects can store exclusion patterns in MSBuild and opt out of reporting overrides and interface implementations at the command line.
+- [Generate Markdown](#check-behaviour-documentation-in-ci) with source links and expandable verification details. Use `describe --check` in CI to detect stale documentation.
+- **Changed enforcement** — `gaps --enforce` fails when a baseline entry gains verification. Remove the resolved entry so a later regression is visible.
+
+- [Strict gap enforcement](#review-static-gaps) catches new members covered only by type-wide verification. Projects can store strictness, implementation filtering and exclusion patterns in MSBuild.
 - Plain records with no declared members are skipped regardless of their parameter count.
 - `explain` summarises exclusions. Add `--show-excluded` to see each excluded check.
 
-## What’s new in 0.3.0-preview.6
+### Preview.6
 
 - [Rerun a single test method](#rerun-one-test-method) with `test --check`, including indexed runs with `--no-build`.
 - `describe` groups examples by companion, explicit production type, Bobcat feature or test fixture. Calling an ID factory no longer puts the example under that factory.
@@ -33,13 +36,13 @@ Keep C# tests beside their subjects. The local .NET tool generates test projects
 - [Record results](#record-a-verification-run) to see individual cases and identify stale runs.
 - [Choose checks](#select-checks-by-metadata-or-changes) by category, infrastructure profile or Git changes.
 
-### Upgrading from preview.5
+### Upgrading from preview.6
 
 Run these commands from the directory containing your tool manifest. Replace `Catalog` with each production project that owns checks.
 
 ```sh
-dotnet tool update Inlay.Cli --version 0.3.0-preview.6
-dotnet add Catalog package Inlay.Build --version 0.3.0-preview.6
+dotnet tool update Inlay.Cli --version 0.3.0-preview.7
+dotnet add Catalog package Inlay.Build --version 0.3.0-preview.7
 dotnet inlay test
 ```
 
@@ -51,9 +54,9 @@ Both test modes now default to xUnit. Existing TUnit source companions need `<In
 
 `dotnet inlay verify` runs each generated xUnit, NUnit and TUnit suite once during the verification build. The [Shiftline workforce planner](samples/Shiftline) demonstrates an assembly test that renders a Hyper page and reports invalid layout constraints during verification.
 
-## Try Inlay 0.3.0-preview.6
+## Try Inlay 0.3.0-preview.7
 
-The commands below use the preview.6 packages from NuGet. For an unpublished build, [build Inlay from source](#build-and-verify-inlay-from-source). See the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md) for the previous CLI syntax.
+The commands below use the preview.7 packages from NuGet. For an unpublished build, [build Inlay from source](#build-and-verify-inlay-from-source). See the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md) for the previous CLI syntax.
 
 Start with the .NET 11 SDK in an empty directory.
 
@@ -62,8 +65,8 @@ dotnet new sln -n Catalog
 dotnet new classlib -n Catalog -f net11.0
 dotnet sln add Catalog/Catalog.csproj
 dotnet new tool-manifest
-dotnet tool install Inlay.Cli --version 0.3.0-preview.6
-dotnet add Catalog package Inlay.Build --version 0.3.0-preview.6
+dotnet tool install Inlay.Cli --version 0.3.0-preview.7
+dotnet add Catalog package Inlay.Build --version 0.3.0-preview.7
 ```
 
 Set `PrivateAssets="all"` on Inlay.Build. Keep the CLI and library packages at the same version. Select Microsoft.Testing.Platform in the root `global.json`.
@@ -126,6 +129,24 @@ dotnet inlay inspect Program --json
 
 `explain` lists selected checks and counts exclusions within the requested project scope. Use `--show-excluded` for the full text list. The versioned JSON report always includes the excluded checks. Direct references, companion filenames and explicit associations have separate provenance. Repeat `[Verifies]` on a method or class when an HTTP call hides the real subjects. Inlay cannot infer a request's path through a running application. Add `--depth 1` to a live query or focused test to follow calls into test helpers. The maximum is five levels. Indexed `--no-build` selection uses the default depth of zero.
 
+### Check behaviour documentation in CI
+
+Generate the document locally, review the diff and commit it alongside the tests.
+
+```sh
+dotnet inlay describe --output docs/behaviours.md
+```
+
+Each example links to the check’s declaration and line number. Links are relative to the output file, or to the solution directory for Markdown printed to standard output. Expand **Verification details** to see the group’s frameworks, fixtures, requirements, categories and explicitly associated subjects. Names such as `an_admin_reads_JSON` become “An admin reads JSON”. Authored display names and XML summaries retain their wording.
+
+Use the same project and subject filters in CI.
+
+```sh
+dotnet inlay describe --output docs/behaviours.md --check
+```
+
+The check returns a non-zero exit code for a missing or outdated file and never writes to the destination. Line-ending differences are ignored. Moving a declaration can change a source link. Regenerate without `--check` to update the file. Markdown describes discovery and stays independent of the last test run.
+
 ### Try it with Shiftline
 
 After [building Inlay](#build-and-verify-inlay-from-source), run these commands from the repository root. Discovery works without starting the app or PostgreSQL.
@@ -166,17 +187,21 @@ For CI, write and enforce the baseline with `--strict` as shown above. A new mem
 
 Records with a single declaration and no declared members are treated as data, regardless of parameter count. Add `--skip-implementations` to omit overrides and interface implementations, including static interface methods. This can hide application logic, so review what it removes before using it in CI.
 
-Store shared exclusions in the production project or `Directory.Build.props` so local and CI runs use the same patterns.
+Store the gap policy in the production project or `Directory.Build.props` so local and CI runs use the same patterns.
 
 ```xml
 <PropertyGroup>
+  <InlayGapsStrict>true</InlayGapsStrict>
+  <InlayGapsSkipImplementations>true</InlayGapsSkipImplementations>
   <InlayGapExclusions>Shared.*Id;Host.Routing.BuildUrl</InlayGapExclusions>
 </PropertyGroup>
 ```
 
+Both switches default to `false`. A project setting enables the policy for that owner. The corresponding command-line flag enables it for every selected project. With these settings, local and CI runs can omit both flags.
+
 Each project applies its own semicolon-separated patterns. Repeated `--exclude` options add patterns to every selected project. Patterns match fully qualified type or member names case-sensitively. Use `*` for any sequence and `?` for one character. A matching type excludes its members. Use the same access and filtering options when writing and enforcing a baseline.
 
-Each baseline line identifies a project and symbol. Review changes before committing the file. Enforcement returns a non-zero exit code for gaps outside the baseline. This is a static association check and makes no claim about line or branch coverage.
+Each baseline line identifies a project and symbol. Review changes before committing the file. Enforcement returns a non-zero exit code for new gaps and resolved entries. The JSON `resolved` array lists baseline keys for declarations that now have sufficient evidence under the selected policy. Remove those lines after review so losing a check later fails CI. Entries outside the selected scope, removed symbols and excluded declarations are left alone. This is a static association check and makes no claim about line or branch coverage.
 
 ### Record a verification run
 

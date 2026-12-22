@@ -6,6 +6,7 @@ public class InspectionTests
     [InlineData("SundayBelongsToPreviousYear", "Sunday belongs to previous year")]
     [InlineData("HTTPRequestsKeepJSON", "HTTP requests keep JSON")]
     [InlineData("InvalidFirstCommandCannotOpenAWeek", "Invalid first command cannot open a week")]
+    [InlineData("an_admin_cant_read_JSON", "An admin cannot read JSON")]
     [InlineData("Can_read_JSON", "Can read JSON")]
     public void SeparatesWordsAndKeepsAcronyms(string input, string expected) =>
         Assert.Equal(expected, Inspection.Humanise(input));
@@ -18,6 +19,8 @@ public class InspectionTests
     [InlineData("inspect", "--depth", "6")]
     [InlineData("test", "--category", "unit", "--no-build")]
     [InlineData("gaps", "--access", "invalid")]
+    [InlineData("describe", "--check")]
+    [InlineData("describe", "--check", "--output", "results.json")]
     [InlineData("describe", "--format", "markdown", "--json")]
     public void RejectsInvalidReports(params string[] args) =>
         Assert.Throws<ArgumentException>(() => Command.Parse([.. args, "--solution", "Sample.slnx"]));
