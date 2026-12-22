@@ -10,7 +10,7 @@ internal sealed record Behaviour(string Project, string Mode, string Framework, 
     string File, int Line, string[] Subjects, Link[] Associations, Fixture[] Fixtures, string[] Requires,
     string Description, int? Cases, string[] Categories, Outcome[]? Results = null, string? Feature = null);
 
-internal sealed class Inspection(string root, Runner[] runners)
+internal sealed class Inspection(string root, Runner[] runners, bool skipImplementations)
 {
     readonly Dictionary<IndexedCheck, Behaviour> checks = [];
     readonly Dictionary<string, Runner> byPath = runners.ToDictionary(r => r.Path);
@@ -23,7 +23,7 @@ internal sealed class Inspection(string root, Runner[] runners)
     public void Production(Owner owner, Compilation compilation)
     {
         if (runners.Any(r => r.Owner.Path == owner.Path))
-            surface.AddRange(Declaration.Read(owner, compilation, root));
+            surface.AddRange(Declaration.Read(owner, compilation, root, skipImplementations));
     }
 
     public void Record(IndexedCheck check, IMethodSymbol? method, List<Evidence> evidence)
@@ -142,7 +142,7 @@ internal sealed class Inspection(string root, Runner[] runners)
             .ThenBy(s => s.Id, StringComparer.Ordinal).Where(s => targets == null ||
                 targets.Any(i => index.Subjects[i].Project == s.ProjectPath &&
                     (index.Subjects[i].Id == s.Id || index.Subjects[i].Id == s.TypeId))).ToArray();
-        var gaps = Declaration.Gaps(declarations, checks.Values, command.Access, command.GapExclusions);
+        (Gap[] Gaps, int TypeOnlyCount) ReportGaps() => Declaration.Gaps(declarations, checks.Values, command, workspace.Owners);
         string Json(object value) => JsonSerializer.Serialize(value, JsonSerializerOptions.Web);
         string output;
         int status = 0;
@@ -156,7 +156,7 @@ internal sealed class Inspection(string root, Runner[] runners)
             case "explain":
                 var ids = targets!.Select(i => (Relative(index.Subjects[i].Project), index.Subjects[i].Id)).ToHashSet();
                 var included = rows.Select(c => new { check = c, reasons = c.Associations.Where(a => ids.Contains((a.Project, a.Id))).ToArray() }).ToArray();
-                var excluded = all.Except(selected).Select(c => new { check = checks[c], reason = "No discoverable association" }).ToArray();
+                var excluded = all.Except(selected).Select(c => new { check = checks[c], reason = "No discoverable association" });
                 if (command.Json) output = Json(new { schemaVersion = 1, command.Subject, selected = included, excluded });
                 else
                 {
@@ -168,19 +168,24 @@ internal sealed class Inspection(string root, Runner[] runners)
                             lines.Add($"    {reason.Association} {reason.Subject} at {reason.File}:{reason.Line}" +
                                 (reason.Via == null ? "" : $" via {reason.Via}"));
                     }
-                    lines.Add($"Excluded {excluded.Length} checks");
-                    lines.AddRange(excluded.Select(e => $"  {e.check.Type}.{e.check.Method}  {e.reason}"));
+                    lines.Add($"Excluded {all.Length - selected.Length} checks");
+                    if (command.ShowExcluded) lines.AddRange(excluded.Select(e => $"  {e.check.Type}.{e.check.Method}  {e.reason}"));
                     output = string.Join("\n", lines);
                 }
                 break;
             case "gaps":
+                var (gaps, typeOnlyCount) = ReportGaps();
                 if (command.WriteBaseline != null)
                     File.WriteAllLines(command.WriteBaseline, gaps.Select(g => g.Key).Order(StringComparer.Ordinal));
                 var baseline = command.Baseline == null ? [] : File.ReadAllLines(command.Baseline).ToHashSet(StringComparer.Ordinal);
                 var remaining = gaps.Where(g => !baseline.Contains(g.Key)).ToArray();
                 status = command.Enforce && remaining.Length > 0 ? 1 : 0;
-                output = command.Json ? Json(new { schemaVersion = 1, gaps = remaining })
+                output = command.Json ? Json(new { schemaVersion = 1, gaps = remaining, typeOnlyCount })
                     : string.Join("\n", remaining.Select(g => $"{g.File}:{g.Line}  {g.Subject}  {g.Reason}"));
+                if (!command.Json && typeOnlyCount > 0)
+                    output = (output.Length == 0 ? "" : output + "\n") +
+                        $"Members with type-level verification only: {typeOnlyCount}" +
+                        (command.Strict ? "" : " (use --strict to report them)");
                 break;
             default:
                 var verification = "discovered";
@@ -197,7 +202,7 @@ internal sealed class Inspection(string root, Runner[] runners)
                         namespaces = declarations.Where(d => d.ProjectPath == o.Path).Select(d => d.Namespace)
                             .Distinct().Order(StringComparer.Ordinal) });
                 output = command.Json ? Json(new { schemaVersion = 1, verification, projects, checks = rows,
-                    declarations, gaps }) : Document(rows, command.Format == "markdown", verification);
+                    declarations, gaps = ReportGaps().Gaps }) : Document(rows, command.Format == "markdown", verification);
                 break;
         }
         if (command.Output == null) Console.WriteLine(output);

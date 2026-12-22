@@ -49,7 +49,7 @@ static int Execute(Command command)
 
     if (command.Report || command.Filtered)
     {
-        var inspection = new Inspection(workspace.Root, runners);
+        var inspection = new Inspection(workspace.Root, runners, command.SkipImplementations);
         var index = Discovery.Scan(workspace, runners, inspection, command.Depth);
         inspection.Complete(index);
         if (command.Report) return inspection.Write(command, index, workspace);

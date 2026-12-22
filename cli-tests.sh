@@ -27,6 +27,7 @@ mkdir Other
 cat > Other/Other.csproj <<'XML'
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <InlayGapExclusions>Other.Hidden; Other.Plumbing.Ignored</InlayGapExclusions>
     <InlayTestFramework>tunit</InlayTestFramework>
     <InlaySourceTestFramework>xunit</InlaySourceTestFramework>
   </PropertyGroup>
@@ -40,8 +41,16 @@ echo 'namespace Other; public class Counter { public int Value => 42; protected 
 cat > Other/Plumbing.cs <<'CS'
 namespace Other;
 public record GrantId(Guid Value);
-public class Plumbing
+public record ReserveIdentity(Guid Join, GrantId Command);
+public record WithBehaviour(int Value, int Offset) { public int Sum => Value + Offset; }
+public class Hidden { public int Calculate() => 1; }
+public interface IFactory<T> { static abstract T From(int value); }
+public class Plumbing : IFactory<Plumbing>
 {
+    public static Plumbing From(int value) => new();
+    public static Plumbing From(string value) => new();
+    public override string ToString() => "plumbing";
+    public int Ignored() => 2;
     public static int New() => 42;
     protected int Scaffold() => 2;
 }
@@ -143,7 +152,17 @@ dotnet inlay test --check First.ReadsValue --no-build --dry-run --json > named.j
 if dotnet inlay test --check Missing.ReadsValue --no-build --dry-run; then exit 1; fi
 dotnet inlay test Counter.Scaffold --no-build --dry-run --json > protected.json
 dotnet inlay explain Counter.Scaffold --json > explained.json
+dotnet inlay explain Counter.Scaffold --project Other > brief.txt
+dotnet inlay explain Counter.Scaffold --project Other --show-excluded > detailed.txt
+grep -Fx 'Excluded 4 checks' brief.txt
+if grep -q 'No discoverable association' brief.txt; then exit 1; fi
+test "$(grep -c 'No discoverable association' detailed.txt)" = 4
 dotnet inlay gaps --project Other --json > gaps.json
+dotnet inlay gaps --project Other --strict --skip-implementations --write-baseline strict.txt --json > strict.json
+cp Other/Counter.cs counter.saved
+sed -i 's/protected int Scaffold/public int Later() => 7; protected int Scaffold/' Other/Counter.cs
+if dotnet inlay gaps --project Other --strict --skip-implementations --baseline strict.txt --enforce --json > introduced.json; then exit 1; fi
+mv counter.saved Other/Counter.cs
 dotnet inlay gaps --project Other --exclude 'Other.Plumb*' --json > excluded.json
 dotnet inlay describe --project Other --format markdown > behaviours.md
 grep -Fx '## Other.WorkflowTests' behaviours.md
@@ -159,6 +178,16 @@ assert "Other.Explicit.ViaHelper" in read("protected")["steps"][0]["arguments"]
 selected = read("explained")["selected"]
 assert len(selected) == 1 and selected[0]["reasons"][0]["association"] == "explicit-type"
 gaps = {g["subject"] for g in read("gaps")["gaps"]}
+assert read("gaps")["typeOnlyCount"] == 1
+assert {"Other.WithBehaviour", "Other.WithBehaviour.Sum", "Other.Plumbing.ToString"} <= gaps
+assert not {"Other.Hidden", "Other.Hidden.Calculate", "Other.Plumbing.Ignored", "Other.ReserveIdentity"} & gaps
+strict = read("strict")["gaps"]
+assert "Other.Counter.Scaffold" in {g["subject"] for g in strict}
+assert not any(g["subject"] == "Other.Plumbing.ToString" for g in strict)
+overload, = [g for g in strict if g["subject"] == "Other.Plumbing.From"]
+assert "System.String" in overload["key"]
+new, = read("introduced")["gaps"]
+assert new["subject"] == "Other.Counter.Later" and new["reason"] == "Type-level verification only"
 assert "Other.Plumbing.Scaffold" in gaps and "Other.Counter.Scaffold" not in gaps and "Other.GrantId" not in gaps
 assert "Other.Plumbing.Scaffold" not in {g["subject"] for g in read("excluded")["gaps"]}
 checks = json.load(open("live.json"))

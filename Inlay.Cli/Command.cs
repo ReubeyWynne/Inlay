@@ -12,6 +12,9 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
     public string Access { get; init; } = "public";
     public string? Baseline { get; init; }
     public string? WriteBaseline { get; init; }
+    public bool Strict { get; init; }
+    public bool SkipImplementations { get; init; }
+    public bool ShowExcluded { get; init; }
     public bool Enforce { get; init; }
     public string? Category { get; init; }
     public string? ExcludeCategory { get; init; }
@@ -22,11 +25,11 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
     public bool Filtered => Category != null || ExcludeCategory != null || Profile != null || Since != null;
 
     public const string Usage = """
-        dotnet inlay generate | doctor | inspect [subject] | explain <subject> | test [subject] | verify
+        dotnet inlay generate | doctor | inspect [subject] | explain <subject> [--show-excluded] | test [subject] | verify
         dotnet inlay affected [--since origin/main] [--json]
         dotnet inlay test [--check Type.Method] [--record] [--affected] [--category name] [--exclude-category name] [--profile name]
         dotnet inlay describe [subject] [--format text|markdown|json] [--output path]
-        dotnet inlay gaps [subject] [--exclude pattern] [--access public|internal|all] [--baseline path | --write-baseline path] [--enforce]
+        dotnet inlay gaps [subject] [--strict] [--skip-implementations] [--exclude pattern] [--access public|internal|all] [--baseline path | --write-baseline path] [--enforce]
           --depth 0..5  follow calls to test helpers during live discovery
           --solution <file.slnx>  --configuration <name>  --framework <tfm>
           --project <name or path>  --json  --dry-run  --no-build  -- <runner arguments>
@@ -46,6 +49,7 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
         string? output = null, baseline = null, writeBaseline = null, category = null, exclude = null, profile = null;
         string? since = verb == "affected" ? "origin/main" : null;
         string format = "text", access = "public";
+        bool strict = false, skipImplementations = false, showExcluded = false;
         bool enforce = false, record = false;
         string? subject = null, solution = null, framework = null, project = null;
         string configuration = "Release";
@@ -73,6 +77,9 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
                 case "--output" when verb == "describe": output = Value(); break;
                 case "--access" when verb == "gaps": access = Value(); break;
                 case "--baseline" when verb == "gaps": baseline = Value(); break;
+                case "--strict" when verb == "gaps": strict = true; break;
+                case "--skip-implementations" when verb == "gaps": skipImplementations = true; break;
+                case "--show-excluded" when verb == "explain": showExcluded = true; break;
                 case "--enforce" when verb == "gaps": enforce = true; break;
                 case "--depth" when report || verb == "test":
                     if (!int.TryParse(Value(), out depth) || depth is < 0 or > 5)
@@ -115,6 +122,7 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
         return new(verb, subject, Path.GetFullPath(solution), configuration, framework, project, json, dry, noBuild, pass)
         {
             CheckName = checkName, GapExclusions = [.. exclusions], Depth = depth, Format = format, Output = output, Access = access,
+            Strict = strict, SkipImplementations = skipImplementations, ShowExcluded = showExcluded,
             Baseline = baseline, Enforce = enforce, WriteBaseline = writeBaseline,
             Category = category, ExcludeCategory = exclude, Profile = profile, Since = since, Record = record
         };
