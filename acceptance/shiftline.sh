@@ -27,12 +27,18 @@ grep -F '<summary>Verification details</summary>' docs/behaviours.md
 echo 'stale' >> docs/behaviours.md
 if dotnet inlay describe --output docs/behaviours.md --check; then exit 1; fi
 grep -Fx 'stale' docs/behaviours.md
+dotnet tool install dotnet-stryker --version 5.2.0
+dotnet inlay mutate Plan.WeekOf --json > mutations.json
 echo '// stale' >> Planning/Plan.cs
 dotnet inlay describe --json > stale.json
 python3 - <<'PY'
 import json
 from pathlib import Path
 def read(name): return json.loads(Path(name + '.json').read_text())
+mutation = read('mutations')
+assert mutation['checks'] == ['PlanTests.SundayBelongsToPreviousYear']
+assert mutation['summary'] == {'Killed': 3}, mutation
+assert all(m['killedBy'] == mutation['checks'] for m in mutation['mutations'])
 before = read('before')
 assert before['schemaVersion'] == 1 and before['verification'] == 'discovered'
 assert len(before['checks']) == 8 and sum(c['cases'] for c in before['checks']) == 17

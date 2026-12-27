@@ -22,11 +22,14 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
     public string? Profile { get; init; }
     public string? Since { get; init; }
     public bool Record { get; init; }
-    public bool Report => Verb is "describe" or "explain" or "gaps" or "inspect";
+    public bool Report => IsReport(Verb);
+    static bool IsReport(string verb) => verb is "describe" or "explain" or "gaps" or "inspect" or "mutate" or "audit";
     public bool Filtered => Category != null || ExcludeCategory != null || Profile != null || Since != null;
 
     public const string Usage = """
         dotnet inlay generate | doctor | inspect [subject] | explain <subject> [--show-excluded] | test [subject] | verify
+        dotnet inlay mutate <member> [--check Type.Method] [--project name] [--depth 0..5] [--dry-run] [--json]
+        dotnet inlay audit [subject] [--project name] [--json]
         dotnet inlay affected [--since origin/main] [--json]
         dotnet inlay test [--check Type.Method] [--record] [--affected] [--category name] [--exclude-category name] [--profile name]
         dotnet inlay describe [subject] [--format text|markdown|json] [--output path] [--check]
@@ -41,7 +44,7 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
         if (args.Length == 0)
             throw new ArgumentException(Usage);
         var verb = args[0];
-        var report = verb is "describe" or "explain" or "gaps" or "inspect";
+        var report = IsReport(verb);
         if (!report && verb is not ("test" or "verify" or "generate" or "doctor" or "affected"))
             throw new ArgumentException(Usage);
         string? checkName = null;
@@ -65,7 +68,7 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
                 case "--solution": solution = Value(); break;
                 case "--configuration": configuration = Value(); break;
                 case "--framework": framework = Value(); break;
-                case "--check" when verb == "test" && checkName == null: checkName = Value(); break;
+                case "--check" when verb is "test" or "mutate" && checkName == null: checkName = Value(); break;
                 case "--exclude" when verb == "gaps": exclusions.Add(Value()); break;
                 case "--record" when verb == "test": record = true; break;
                 case "--affected" when verb == "test": since ??= "origin/main"; break;
@@ -89,7 +92,7 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
                     break;
                 case "--project" when report || verb == "test": project = Value(); break;
                 case "--json": json = true; break;
-                case "--dry-run" when verb is "test" or "verify": dry = true; break;
+                case "--dry-run" when verb is "test" or "verify" or "mutate": dry = true; break;
                 case "--no-build" when verb == "test": noBuild = true; break;
                 case "--" when verb == "test": pass = args[(i+1)..]; i = args.Length; break;
                 default:
@@ -99,12 +102,13 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
                     break;
             }
         }
-        if (checkName != null && (subject != null || !checkName.Contains('.') || checkName.StartsWith('.') || checkName.EndsWith('.')))
-            throw new ArgumentException("Use --check Type.Method without a production subject.");
+        if (checkName != null && (verb == "test" && subject != null || !checkName.Contains('.') || checkName.StartsWith('.') || checkName.EndsWith('.')))
+            throw new ArgumentException("Use --check Type.Method. Only mutate accepts a subject alongside --check.");
         if (noBuild && record) throw new ArgumentException("Recording results requires a build.");
         if (noBuild && (category != null || exclude != null || profile != null || since != null))
             throw new ArgumentException("Metadata and change filters require live discovery.");
         if (baseline != null && writeBaseline != null) throw new ArgumentException("Choose one baseline operation.");
+        if (verb == "mutate" && subject == null) throw new ArgumentException("Specify a production member to mutate.");
         if (verb == "explain" && subject == null) throw new ArgumentException("Specify a subject to explain.");
         if (depth > 0 && (noBuild || verb == "test" && subject == null))
             throw new ArgumentException("Helper traversal requires live discovery with a subject for test.");

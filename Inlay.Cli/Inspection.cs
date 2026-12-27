@@ -15,6 +15,7 @@ internal sealed class Inspection(string root, Runner[] runners, Command options)
     readonly Dictionary<IndexedCheck, Behaviour> checks = [];
     readonly Dictionary<string, Runner> byPath = runners.ToDictionary(r => r.Path);
     readonly List<Declaration> surface = [];
+    readonly Dictionary<IndexedCheck, Finding[]> findings = [];
     readonly HashSet<string> shared = [];
     readonly HashSet<ISymbol> visited = new(SymbolEqualityComparer.Default);
 
@@ -28,8 +29,15 @@ internal sealed class Inspection(string root, Runner[] runners, Command options)
         surface.AddRange(Declaration.Read(owner, compilation, root, skip));
     }
 
-    public void Record(IndexedCheck check, IMethodSymbol? method, List<Evidence> evidence)
+    public void Record(IndexedCheck check, IMethodSymbol? method, List<Evidence> evidence, SemanticModel model)
     {
+        if (options.Verb == "mutate") return;
+        if (options.Verb == "audit")
+        {
+            if (method != null && byPath[check.Runner].Framework is "xunit" or "nunit")
+                findings[check] = Audit.Read(method, model, Relative(check.File));
+            return;
+        }
         if (method != null && visited.Add(method.ContainingType))
         {
             foreach (var member in method.ContainingType.GetMembers().OfType<IMethodSymbol>())
@@ -128,6 +136,7 @@ internal sealed class Inspection(string root, Runner[] runners, Command options)
 
     public void Complete(CheckIndex index)
     {
+        if (options.Verb is "mutate" or "audit") return;
         foreach (var check in index.Checks.Where(c => !checks.ContainsKey(c)))
         {
             var owner = byPath[check.Runner].Owner;
@@ -141,11 +150,27 @@ internal sealed class Inspection(string root, Runner[] runners, Command options)
         var targets = command.Subject == null ? null : index.Resolve(command.Subject, runners);
         var all = index.Checks;
         var selected = index.Matching(runners, targets).OrderBy(c => c.File, StringComparer.Ordinal).ThenBy(c => c.Line).ToArray();
-        var rows = selected.Select(c => checks[c]).ToArray();
+        if (command.Verb == "audit")
+        {
+            var diagnostics = selected.SelectMany(c => findings.GetValueOrDefault(c) ?? []).ToArray();
+            var analysed = selected.Count(findings.ContainsKey);
+            var skipped = selected.Length - analysed;
+            if (command.Json) Console.WriteLine(Json(new { schemaVersion = 1, analysed, skipped, diagnostics }));
+            else
+            {
+                foreach (var d in diagnostics) Console.WriteLine($"{d.File}:{d.Line}  {d.Code}  {d.Check}  {d.Message}");
+                Console.WriteLine($"{analysed} checks analysed · {skipped} skipped · {diagnostics.Length} advisory findings");
+            }
+            return 0;
+        }
         var declarations = surface.Distinct().OrderBy(s => s.File, StringComparer.Ordinal).ThenBy(s => s.Line)
             .ThenBy(s => s.Id, StringComparer.Ordinal).Where(s => targets == null ||
                 targets.Any(i => index.Subjects[i].Project == s.ProjectPath &&
                     (index.Subjects[i].Id == s.Id || index.Subjects[i].Id == s.TypeId))).ToArray();
+        if (command.Verb == "mutate")
+            return Mutation.Run(command, root, declarations, index.Select(runners, command.Subject, command.CheckName));
+
+        var rows = selected.Select(c => checks[c]).ToArray();
         (Gap[] Gaps, int TypeOnlyCount, string[] Resolved) ReportGaps() => Declaration.Gaps(declarations, checks.Values, command, workspace.Owners);
         string Json(object value) => JsonSerializer.Serialize(value, JsonSerializerOptions.Web);
         string output;

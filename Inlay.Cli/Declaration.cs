@@ -10,6 +10,8 @@ internal sealed record Declaration([property: JsonIgnore] string ProjectPath, st
     string Id, string TypeId, string Name, string Signature, string File, int Line, int EndLine, string Access, bool Trivial,
     [property: JsonIgnore] bool Skipped)
 {
+    [JsonIgnore] public Microsoft.CodeAnalysis.Text.TextSpan Span { get; init; }
+
     public static bool Enabled(Owner owner, string property) =>
         bool.TryParse(owner.Get(property, "false"), out var enabled) ? enabled :
             throw new ArgumentException($"{owner.Name}: {property} must be true or false.");
@@ -52,7 +54,7 @@ internal sealed record Declaration([property: JsonIgnore] string ProjectPath, st
                 yield return new(owner.Path, Path.GetRelativePath(root, owner.Path).Replace('\\', '/'), owner.Name, type.ContainingNamespace.IsGlobalNamespace ? "" : type.ContainingNamespace.ToDisplayString(),
                     id, typeId, typeId[2..] + (ReferenceEquals(symbol, type) ? "" : "." + symbol.Name), symbol.ToDisplayString(),
                     Path.GetRelativePath(root, source.SyntaxTree.FilePath).Replace('\\', '/'),
-                    span.StartLinePosition.Line + 1, span.EndLinePosition.Line + 1, access, trivial, skipped);
+                    span.StartLinePosition.Line + 1, span.EndLinePosition.Line + 1, access, trivial, skipped) { Span = source.Span };
             }
         }
     }

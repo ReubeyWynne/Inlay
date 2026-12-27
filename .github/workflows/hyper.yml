@@ -7,7 +7,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [hyper, wolverine, javascript, shiftline]
+        fixture: [hyper, wolverine, javascript, shiftline, mutation]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -34,6 +34,9 @@ jobs:
       - name: Configure the pinned consumer with two owners
         if: matrix.fixture == 'hyper'
         run: bash hyper-tests.sh
+      - name: Compare weak and independent assertions with Stryker.NET
+        if: matrix.fixture == 'mutation'
+        run: bash acceptance/mutation.sh
       - name: Exercise Wolverine through Alba and PostgreSQL
         if: matrix.fixture == 'wolverine'
         run: bash acceptance/wolverine.sh
