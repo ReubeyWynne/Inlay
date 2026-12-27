@@ -13,7 +13,12 @@ Keep C# tests beside their subjects. The local .NET tool generates test projects
 | `Slug.source.test.cs` | The runner recompiles the source with `TEST` defined for internal access. |
 | `Slug.contract.cs` | A separate consumer assembly compiles ordinary C# against the production DLL. |
 
-## What’s new in 0.3.0-preview.7
+## What’s new in 0.3.0-preview.8
+
+- [Audit assertions](#review-assertions-without-running-tests) with `dotnet inlay audit`. Review self-comparisons, repeated calls, empty tests and constant assertions in xUnit and NUnit checks.
+- [Mutate a production member](#mutate-a-production-member) with Stryker.NET 5.2.0 and an xUnit assembly runner. Use `--check Type.Method` to see which defects an individual test detects.
+
+### Preview.7
 
 - [Generate Markdown](#check-behaviour-documentation-in-ci) with source links and expandable verification details. Use `describe --check` in CI to detect stale documentation.
 - **Changed enforcement** — `gaps --enforce` fails when a baseline entry gains verification. Remove the resolved entry so a later regression is visible.
@@ -36,13 +41,13 @@ Keep C# tests beside their subjects. The local .NET tool generates test projects
 - [Record results](#record-a-verification-run) to see individual cases and identify stale runs.
 - [Choose checks](#select-checks-by-metadata-or-changes) by category, infrastructure profile or Git changes.
 
-### Upgrading from preview.6
+### Upgrading from preview.7
 
 Run these commands from the directory containing your tool manifest. Replace `Catalog` with each production project that owns checks.
 
 ```sh
-dotnet tool update Inlay.Cli --version 0.3.0-preview.7
-dotnet add Catalog package Inlay.Build --version 0.3.0-preview.7
+dotnet tool update Inlay.Cli --version 0.3.0-preview.8
+dotnet add Catalog package Inlay.Build --version 0.3.0-preview.8
 dotnet inlay test
 ```
 
@@ -54,9 +59,9 @@ Both test modes now default to xUnit. Existing TUnit source companions need `<In
 
 `dotnet inlay verify` runs each generated xUnit, NUnit and TUnit suite once during the verification build. The [Shiftline workforce planner](samples/Shiftline) demonstrates an assembly test that renders a Hyper page and reports invalid layout constraints during verification.
 
-## Try Inlay 0.3.0-preview.7
+## Try Inlay 0.3.0-preview.8
 
-The commands below use the preview.7 packages from NuGet. For an unpublished build, [build Inlay from source](#build-and-verify-inlay-from-source). See the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md) for the previous CLI syntax.
+The commands below use the preview.8 packages from NuGet. For an unpublished build, [build Inlay from source](#build-and-verify-inlay-from-source). See the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md) for the previous CLI syntax.
 
 Start with the .NET 11 SDK in an empty directory.
 
@@ -65,8 +70,8 @@ dotnet new sln -n Catalog
 dotnet new classlib -n Catalog -f net11.0
 dotnet sln add Catalog/Catalog.csproj
 dotnet new tool-manifest
-dotnet tool install Inlay.Cli --version 0.3.0-preview.7
-dotnet add Catalog package Inlay.Build --version 0.3.0-preview.7
+dotnet tool install Inlay.Cli --version 0.3.0-preview.8
+dotnet add Catalog package Inlay.Build --version 0.3.0-preview.8
 ```
 
 Set `PrivateAssets="all"` on Inlay.Build. Keep the CLI and library packages at the same version. Select Microsoft.Testing.Platform in the root `global.json`.
@@ -287,6 +292,54 @@ dotnet inlay test Slug --project Catalog --no-build --dry-run --json
 Focused `--no-build` runs validate the index and select checks without opening an MSBuild or Roslyn workspace. Use the same configuration and target framework. A full index can serve a project query. A project index only covers that owner. Building an individual subject does not refresh the index.
 
 Inlay checks file contents, including source files, project definitions, evaluated imports, generated projects, compiler inputs and runner assemblies. A change elsewhere in the solution can invalidate the index. If it is missing or stale, repeat the first command. Rebuild after changing SDKs, environment variables or external inputs that MSBuild does not record. Use `inspect` for live source discovery.
+
+## Would a passing test catch a defect?
+
+Both commands are experimental and advisory in preview.8. A completed report returns zero even if a mutant survives or an assertion looks suspicious. A failed tool run or unreadable report returns a non-zero status.
+
+### Review assertions without running tests
+
+```sh
+dotnet inlay audit
+dotnet inlay audit Plan.WeekOf --json
+```
+
+Roslyn resolves xUnit and NUnit assertion calls in discovered test methods. The report includes the check, source location and reason. Review findings in context, especially repeated calls that deliberately test determinism.
+
+| Finding | What to review |
+| --- | --- |
+| INLAY301 | Both sides of an equality or identity assertion have the same syntax. |
+| INLAY302 | Simple local initialisers reveal the same invocation on both sides. |
+| INLAY303 | The test method has an empty body. |
+| INLAY304 | A true or false assertion passes on a compile-time constant. |
+
+The audit does not infer assertions in helpers, fluent APIs or framework-specific specifications. A clean report cannot establish that the check exercises its named behaviour.
+
+### Mutate a production member
+
+Install [Stryker.NET](https://stryker-mutator.io/docs/stryker-net/introduction/) in the solution’s tool manifest. Inlay uses Stryker 5.2.0’s experimental Microsoft.Testing.Platform runner and JSON report. Start with a small, fast check. In Shiftline, run the following from the sample directory.
+
+```sh
+dotnet tool install dotnet-stryker --version 5.2.0
+dotnet inlay mutate Plan.WeekOf --dry-run
+dotnet inlay mutate Plan.WeekOf --check PlanTests.SundayBelongsToPreviousYear
+dotnet inlay mutate Plan.WeekOf --json
+```
+
+Choose one declared method or property. Use a Roslyn documentation ID for an overload. Inlay resolves its source span and selects associated checks. Use `--depth 1` for calls through a helper or `--check Type.Method` to see what one associated test detects independently. A neighbouring test can otherwise kill the mutant before you learn anything about the test under review.
+
+The initial integration requires the production owner’s generated xUnit assembly runner and a source file inside that project. Inlay rejects mixed runner selections. Stryker builds the runner, checks the baseline and measures which tests execute each mutation. Tests can start real infrastructure. Avoid concurrent runs against the same build outputs.
+
+| Result | Interpretation |
+| --- | --- |
+| Killed | At least one selected check detected the change. Inspect the reported test and failure path. |
+| Survived | The selected checks passed with the change. Look for a missing assertion, missing input or equivalent behaviour. |
+| NoCoverage | The selected checks did not reach the change. Check the selection and test setup. |
+| CompileError, Timeout, Ignored or other statuses | Keep these separate when assessing detection. |
+
+The [acceptance example](acceptance/Mutation/Limit.test.cs) compares `Limit.Allows(0)` with itself. Both `count < 0` and `count >= 0` survive. A second check independently rejects zero and accepts one, killing both changes. This demonstrates sensitivity to two specific faults. Other defects may still pass.
+
+The JSON output lists in-scope mutations, original and replacement expressions, source positions and distinct covering and killing method names. It includes a path to the raw Stryker report under `obj/inlay/mutations`. The raw report can contain production and test source. Review it before sharing. A focused survivor is evidence about the selected tests only.
 
 ## Each production project can own its tests.
 
