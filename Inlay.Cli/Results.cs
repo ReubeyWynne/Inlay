@@ -34,6 +34,13 @@ internal sealed record Results(string Fingerprint, Outcome[] Cases)
         }
     }
 
+    /// <summary>One line for each runner, with the time from its first test to its last.</summary>
+    public static IEnumerable<string> Totals(IEnumerable<Outcome> outcomes) =>
+        from runner in outcomes.GroupBy(o => o.Runner)
+        let counts = runner.CountBy(o => o.OutcomeName switch { "Passed" => "passed", "NotExecuted" => "skipped", var name => name.ToLowerInvariant() })
+        let start = runner.Min(o => o.Finished.AddMilliseconds(-o.DurationMs))
+        select $"{runner.Key}: {string.Join(", ", counts.Select(c => $"{c.Value} {c.Key}"))} in {(runner.Max(o => o.Finished) - start).TotalSeconds:0.0} s";
+
     static string FileName(string root) => Path.Combine(root, "obj", "inlay", "last-run.json");
 
     public static Results? Load(string root)

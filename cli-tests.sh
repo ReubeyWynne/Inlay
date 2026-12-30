@@ -147,6 +147,15 @@ CS
 dotnet inlay test > feedback.txt
 grep -E 'Costly.test.cs:3  INLAY307  Costly.Waits took' feedback.txt
 grep -E 'Costly.test.cs:4  INLAY306 ' feedback.txt
+grep -E '^Buffer.Tests.*: [0-9]+ passed' feedback.txt || { cat feedback.txt; exit 1; }
+if grep -F 'Build succeeded' feedback.txt; then exit 1; fi
+dotnet inlay test --check Costly.Sequence --verbose > verbose.txt
+grep -F 'Build succeeded' verbose.txt
+sed -i 's/Assert.Equal("c", c)/Assert.Equal("expected-c", c)/' Buffer/Costly.test.cs
+if dotnet inlay test --check Costly.Sequence > broken.txt; then exit 1; fi
+grep -F 'expected-c' broken.txt || { cat broken.txt; exit 1; }
+sed -i 's/"expected-c"/"c"/' Buffer/Costly.test.cs
+dotnet inlay test --project Buffer > /dev/null
 dotnet inlay test --check Costly.Sequence --no-build > focused.txt
 grep -F INLAY306 focused.txt
 if grep -F INLAY307 focused.txt; then exit 1; fi

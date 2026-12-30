@@ -8,15 +8,25 @@ internal sealed record Step(string[] Arguments, string Executable = "dotnet", st
     [JsonIgnore] public string? File { get; init; }
     [JsonIgnore] public string? Owner { get; init; }
 
-    /// <summary>Runs the step. A test step writes its reports to the directory.</summary>
-    public (int Status, Outcome[] Outcomes) Run(string root, string reports)
+    /// <summary>
+    /// Runs the step. A test step writes its reports to the directory. A quiet step that passes prints only its warnings
+    /// or its totals, and a step that fails prints everything.
+    /// </summary>
+    public (int Status, Outcome[] Outcomes) Run(string root, string reports, bool verbose)
     {
-        if (Framework != null) return JavaScript.Run(this);
-        if (Arguments[0] != "test" || Results.OwnsReport(Arguments)) return (Dotnet.Run(root, Arguments), []);
-        Directory.CreateDirectory(reports);
-        var status = Dotnet.Run(root, Arguments, reports);
-        return (status, Results.Read(Directory.GetFiles(reports, "*.trx")));
+        if (Framework != null) return JavaScript.Run(this, verbose);
+        var test = Arguments[0] == "test";
+        if (test && Results.OwnsReport(Arguments)) return (Dotnet.Run(root, Arguments, live: true).Status, []);
+        if (!verbose) Console.WriteLine($"{(test ? "Testing" : "Building")} {Target}");
+        if (test) Directory.CreateDirectory(reports);
+        var (status, lines) = Dotnet.Run(root, Arguments, verbose, test ? reports : null);
+        var outcomes = test ? Results.Read(Directory.GetFiles(reports, "*.trx")) : [];
+        if (status != 0 || test && outcomes.Length == 0) Child.Write(lines);
+        else if (!verbose) Child.Write(test ? Results.Totals(outcomes) : Child.Warnings(lines));
+        return (status, outcomes);
     }
+
+    string Target => Path.GetFileNameWithoutExtension(Arguments.First(a => a.EndsWith("proj") || a.EndsWith(".slnx")));
 }
 
 internal sealed record ExecutionPlan(Step[] Steps)

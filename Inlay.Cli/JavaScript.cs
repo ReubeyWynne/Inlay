@@ -33,23 +33,23 @@ internal static class JavaScript
         return directory;
     }
 
-    public static (int Status, Outcome[] Outcomes) Run(Step step)
+    public static (int Status, Outcome[] Outcomes) Run(Step step, bool verbose)
     {
         var report = Path.Combine(Path.GetTempPath(), $"inlay-{Guid.NewGuid():N}.json");
         try
         {
-            var start = new ProcessStartInfo(step.Executable) { WorkingDirectory = step.WorkingDirectory!, UseShellExecute = false };
+            var start = new ProcessStartInfo(step.Executable) { WorkingDirectory = step.WorkingDirectory! };
             foreach (var arg in step.Arguments)
                 start.ArgumentList.Add(arg is "--test-reporter-destination={report}" or "--outputFile={report}"
                     ? arg.Replace("{report}", report) : arg);
             var clock = Stopwatch.StartNew();
-            using var process = Process.Start(start)!;
-            process.WaitForExit();
+            var (exitCode, lines) = Child.Run(start, verbose);
             var elapsed = clock.Elapsed;
+            if (exitCode != 0) Child.Write(lines);
             if (!File.Exists(report))
-                throw new InvalidOperationException($"{step.Framework} produced no report (exit {process.ExitCode}).");
+                throw new InvalidOperationException($"{step.Framework} produced no report (exit {exitCode}).");
             var cases = (step.Framework == "node" ? Node(File.ReadLines(report)) : Vitest(File.ReadAllText(report))).ToArray();
-            var status = Report(cases, process.ExitCode);
+            var status = Report(cases, exitCode, verbose);
             var file = Path.GetFileName(step.File!);
             var totals = cases.CountBy(c => c.Status).Select(p => $"{p.Value} {p.Key}");
             Console.WriteLine($"{file}: {string.Join(", ", totals)} in {elapsed.TotalSeconds:0.0} s");
@@ -59,7 +59,7 @@ internal static class JavaScript
         finally { File.Delete(report); }
     }
 
-    internal static int Report(IEnumerable<Case> cases, int exitCode)
+    internal static int Report(IEnumerable<Case> cases, int exitCode, bool verbose = false)
     {
         var count = 0;
         var failed = false;
@@ -74,7 +74,7 @@ internal static class JavaScript
                 failed = true;
                 Console.Error.WriteLine($"{test.File}({test.Line},{test.Column}): error INLAY100: {test.Name}: {test.Message}");
             }
-            else Console.WriteLine($"{test.Status} {test.Name} ({test.File}:{test.Line})");
+            else if (verbose || test.Status != "passed") Console.WriteLine($"{test.Status} {test.Name} ({test.File}:{test.Line})");
         }
         if (exitCode != 0) return exitCode;
         if (count == 0) throw new InvalidOperationException("No matching checks in JavaScript report.");

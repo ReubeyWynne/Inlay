@@ -22,6 +22,7 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
     public string? Profile { get; init; }
     public string? Since { get; init; }
     public bool Record { get; init; }
+    public bool Verbose { get; init; }
     public bool Report => IsReport(Verb);
     static bool IsReport(string verb) => verb is "describe" or "explain" or "gaps" or "inspect" or "mutate" or "audit";
     public bool Filtered => Category != null || ExcludeCategory != null || Profile != null || Since != null;
@@ -31,7 +32,7 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
         dotnet inlay mutate <member> [--check Type.Method] [--project name] [--depth 0..5] [--dry-run] [--json]
         dotnet inlay audit [subject] [--project name] [--json]
         dotnet inlay affected [--since origin/main] [--json]
-        dotnet inlay test [--check Type.Method] [--record] [--affected] [--category name] [--exclude-category name] [--profile name]
+        dotnet inlay test [--check Type.Method] [--record] [--affected] [--category name] [--exclude-category name] [--profile name] [--verbose]
         dotnet inlay describe [subject] [--format text|markdown|json] [--output path] [--check]
         dotnet inlay gaps [subject] [--strict] [--skip-implementations] [--exclude pattern] [--access public|internal|all] [--baseline path | --write-baseline path] [--enforce]
           --depth 0..5  follow calls to test helpers during live discovery
@@ -54,7 +55,7 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
         string? since = verb == "affected" ? "origin/main" : null;
         string format = "text", access = "public";
         bool checkOutput = false, strict = false, skipImplementations = false, showExcluded = false;
-        bool enforce = false, record = false;
+        bool enforce = false, record = false, verbose = false;
         string? subject = null, solution = null, framework = null, project = null;
         string configuration = "Release";
         bool json = false, dry = false, noBuild = false;
@@ -71,6 +72,7 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
                 case "--check" when verb is "test" or "mutate" && checkName == null: checkName = Value(); break;
                 case "--exclude" when verb == "gaps": exclusions.Add(Value()); break;
                 case "--record" when verb == "test": record = true; break;
+                case "--verbose" when verb is "test" or "verify": verbose = true; break;
                 case "--affected" when verb == "test": since ??= "origin/main"; break;
                 case "--since" when verb is "test" or "affected": since = Value(); break;
                 case "--category" when verb == "test": category = Value(); break;
@@ -132,7 +134,7 @@ internal sealed record Command(string Verb, string? Subject, string Solution, st
             CheckName = checkName, GapExclusions = [.. exclusions], Depth = depth, Format = format, Output = output, Access = access,
             CheckOutput = checkOutput, Strict = strict, SkipImplementations = skipImplementations, ShowExcluded = showExcluded,
             Baseline = baseline, Enforce = enforce, WriteBaseline = writeBaseline,
-            Category = category, ExcludeCategory = exclude, Profile = profile, Since = since, Record = record
+            Category = category, ExcludeCategory = exclude, Profile = profile, Since = since, Record = record, Verbose = verbose
         };
     }
 }

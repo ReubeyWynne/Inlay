@@ -27,14 +27,8 @@ internal static class Feedback
         IEnumerable<Outcome> outcomes, Func<string, int, int, bool> changed)
     {
         var timings = Timings(checks, outcomes);
-        var slowest = timings.Where(t => t.Time >= SlowTest).OrderByDescending(t => t.Time).Take(3).ToArray();
-        if (slowest.Length > 0)
-        {
-            yield return "";
-            yield return "Slowest checks";
-            foreach (var (check, time, _) in slowest)
-                yield return $"  {time.TotalSeconds,6:0.0} s  {Name(check)}  {Relative(root, check.File)}:{check.Line}";
-        }
+        foreach (var line in Slowest(root, [.. timings.Where(t => t.Check.Kind != "file")], ".NET tests", SlowTest)) yield return line;
+        foreach (var line in Slowest(root, [.. timings.Where(t => t.Check.Kind == "file")], "JavaScript files", SlowFile)) yield return line;
 
         var selected = checks.Select(c => (c.File, c.Line)).ToHashSet();
         var relevant = findings.Where(f => f.Tests.Any(t => selected.Contains((f.File, t.Line)) && changed(f.File, t.Line, t.EndLine)))
@@ -49,6 +43,30 @@ internal static class Feedback
             yield return $"  {relevant.Length - Shown} more findings. Run dotnet inlay audit to list the findings in every test.";
     }
 
+    static IEnumerable<string> Slowest(string root, (IndexedCheck Check, TimeSpan Time, int Cases)[] timings, string kind, TimeSpan limit)
+    {
+        var slow = timings.Where(t => t.Time >= limit).OrderByDescending(t => t.Time).ToArray();
+        if (slow.Length == 0) yield break;
+        yield return "";
+        yield return $"{slow.Length} of {timings.Length} {kind} took {limit.TotalSeconds:0} s or longer: " +
+            $"{slow.Sum(t => t.Time.TotalSeconds):0.0} s of {timings.Sum(t => t.Time.TotalSeconds):0.0} s of test time";
+        var files = slow[0].Check.Kind == "file";
+        if (files) yield return "Speed these files up, or accept the cost with a Justification on the InlayTest item (INLAY307, advisory)";
+        foreach (var (check, time, _) in slow.Take(Shown))
+        {
+            var name = files ? "" : Name(check) + "  ";
+            yield return $"  {time.TotalSeconds,6:0.0} s  {name}{Relative(root, check.File)}:{check.Line}";
+            if (files) yield return "            " + (check.Accepted.TryGetValue(Audit.Slow, out var reason) ? "Accepted: " + reason : Advice(root, check.File));
+        }
+        if (slow.Length > Shown) yield return $"  {slow.Length - Shown} more";
+    }
+
+    static string Advice(string root, string file) =>
+        FixedWaits.Longest(file) is { Total.TotalSeconds: >= 1 } waits
+            ? $"{Relative(root, waits.File)}:{waits.Line} is the first of {waits.Count} fixed waits that add up to {waits.Total.TotalSeconds:0.0} s. " +
+                "Wait for the expected state instead, such as a visible element or a finished request."
+            : "Its fixed waits add up to less than 1 s. Time its steps to find the slow ones, and move cases that need no browser to .NET tests.";
+
     public static IEnumerable<string> Describe(string root, Finding finding)
     {
         yield return $"  {Relative(root, finding.File)}:{finding.Line}  {finding.Code}  {finding.Message}";
@@ -57,12 +75,11 @@ internal static class Feedback
 
     static IEnumerable<Finding> Slow(IEnumerable<(IndexedCheck Check, TimeSpan Time, int Cases)> timings) =>
         from timing in timings
-        let file = timing.Check.Kind == "file"
-        where timing.Time >= (file ? SlowFile : SlowTest) && !timing.Check.Accepted.ContainsKey(Audit.Slow)
+        where timing.Check.Kind != "file" && timing.Time >= SlowTest && !timing.Check.Accepted.ContainsKey(Audit.Slow)
         let cases = timing.Cases > 1 ? $" over {timing.Cases} cases" : ""
         select new Finding(Audit.Slow, timing.Check.File, timing.Check.Line,
             $"{Name(timing.Check)} took {timing.Time.TotalSeconds:0.0} s{cases}.",
-            file ? "Check whether every case needs a browser or a running app." : "Remove real waits and share slow setup. The first test that uses a library also pays for its start-up.",
+            "Remove real waits and share slow setup. The first test that uses a library also pays for its start-up.",
             [new(timing.Check.Method, timing.Check.Line, timing.Check.EndLine)]);
 
     static (IndexedCheck Check, TimeSpan Time, int Cases)[] Timings(IEnumerable<IndexedCheck> checks, IEnumerable<Outcome> outcomes)
