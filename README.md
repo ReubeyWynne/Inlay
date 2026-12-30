@@ -13,13 +13,13 @@ Keep C# tests beside their subjects. The local .NET tool generates test projects
 | `Slug.source.test.cs` | The runner recompiles the source with `TEST` defined for internal access. |
 | `Slug.contract.cs` | A separate consumer assembly compiles ordinary C# against the production DLL. |
 
-## Unreleased
+## What’s new in 0.3.0-preview.9
 
 - [Review feedback after every run](#read-the-feedback-after-a-run). `dotnet inlay test` lists the slowest checks and reports repeated setup, tests that act again after asserting, and slow tests. It reports only tests that your branch adds or changes.
 - `audit` covers TUnit, reports the same structural findings for every test and lists the findings that a developer accepted with a reason. Its JSON is now schema version 2. Each diagnostic holds a `tests` array in place of `check`.
 - `test --record` and `verify` save one result for each Node or Vitest file, with its duration.
 
-## What’s new in 0.3.0-preview.8
+### Preview.8
 
 - [Audit assertions](#review-assertions-without-running-tests) with `dotnet inlay audit`. Review self-comparisons, repeated calls, empty tests and constant assertions in xUnit and NUnit checks.
 - [Mutate a production member](#mutate-a-production-member) with Stryker.NET 5.2.0 and an xUnit assembly runner. Use `--check Type.Method` to see which defects an individual test detects.
@@ -47,13 +47,13 @@ Keep C# tests beside their subjects. The local .NET tool generates test projects
 - [Record results](#record-a-verification-run) to see individual cases and identify stale runs.
 - [Choose checks](#select-checks-by-metadata-or-changes) by category, infrastructure profile or Git changes.
 
-### Upgrading from preview.7
+### Upgrading from preview.8
 
 Run these commands from the directory containing your tool manifest. Replace `Catalog` with each production project that owns checks.
 
 ```sh
-dotnet tool update Inlay.Cli --version 0.3.0-preview.8
-dotnet add Catalog package Inlay.Build --version 0.3.0-preview.8
+dotnet tool update Inlay.Cli --version 0.3.0-preview.9
+dotnet add Catalog package Inlay.Build --version 0.3.0-preview.9
 dotnet inlay test
 ```
 
@@ -65,9 +65,9 @@ Both test modes now default to xUnit. Existing TUnit source companions need `<In
 
 `dotnet inlay verify` runs each generated xUnit, NUnit and TUnit suite once during the verification build. The [Shiftline workforce planner](samples/Shiftline) demonstrates an assembly test that renders a Hyper page and reports invalid layout constraints during verification.
 
-## Try Inlay 0.3.0-preview.8
+## Try Inlay 0.3.0-preview.9
 
-The commands below use the preview.8 packages from NuGet. For an unpublished build, [build Inlay from source](#build-and-verify-inlay-from-source). See the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md) for the previous CLI syntax.
+The commands below use the preview.9 packages from NuGet. For an unpublished build, [build Inlay from source](#build-and-verify-inlay-from-source). See the [0.2 guide](https://github.com/ReubeyWynne/Inlay/blob/v0.2.0-preview.1/README.md) for the previous CLI syntax.
 
 Start with the .NET 11 SDK in an empty directory.
 
@@ -76,8 +76,8 @@ dotnet new sln -n Catalog
 dotnet new classlib -n Catalog -f net11.0
 dotnet sln add Catalog/Catalog.csproj
 dotnet new tool-manifest
-dotnet tool install Inlay.Cli --version 0.3.0-preview.8
-dotnet add Catalog package Inlay.Build --version 0.3.0-preview.8
+dotnet tool install Inlay.Cli --version 0.3.0-preview.9
+dotnet add Catalog package Inlay.Build --version 0.3.0-preview.9
 ```
 
 Set `PrivateAssets="all"` on Inlay.Build. Keep the CLI and library packages at the same version. Select Microsoft.Testing.Platform in the root `global.json`.
