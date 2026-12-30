@@ -86,10 +86,24 @@ public class FeedbackTests
             [Case("Slow", 700), Case("Slow", 800), Case("Fast", 10), Case("Accepted", 3000)], (_, _, _) => true).ToArray();
 
         Assert.Equal([
-            "", "Slowest checks", "     3.0 s  T.Accepted  a.test.cs:20", "     1.5 s  T.Slow  a.test.cs:1",
+            "", "2 of 3 .NET tests took 1 s or longer: 4.5 s of 4.5 s of test time", "     3.0 s  T.Accepted  a.test.cs:20", "     1.5 s  T.Slow  a.test.cs:1",
             "", "Review these new or changed tests (advisory)", "  a.test.cs:1  INLAY307  T.Slow took 1.5 s over 2 cases.",
             "    Remove real waits and share slow setup. The first test that uses a library also pays for its start-up."
         ], lines);
+    }
+
+    [Fact]
+    public void SlowBrowserFilesDoNotHideSlowTests()
+    {
+        Outcome Case(string type, string method, double ms) => new("App.Tests", type, method, method, "Passed", ms, default, null);
+        var files = Enumerable.Range(1, 11).Select(i => Check($"{i}.test.mjs", 1, 1) with { Type = $"{i}.test.mjs", Kind = "file" }).ToArray();
+
+        var lines = Feedback.Lines("/app", [Check("Slow", 1, 5), .. files], [],
+            [Case("T", "Slow", 1500), .. files.Select(f => Case(f.Type, f.Method, 20_000))], (_, _, _) => false).ToArray();
+
+        Assert.Contains("     1.5 s  T.Slow  a.test.cs:1", lines);
+        Assert.Contains("11 of 11 JavaScript files took 10 s or longer: 220.0 s of 220.0 s of test time", lines);
+        Assert.Equal("  1 more", lines[^1]);
     }
 
     static IndexedCheck Check(string method, int line, int end) =>

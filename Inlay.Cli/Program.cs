@@ -124,7 +124,7 @@ static int Run(Command command, string root, Runner[] runners, Check[]? checks, 
         var lastBuild = plan.Steps.LastOrDefault(s => s.Arguments[0] == "build");
         foreach (var (number, step) in plan.Steps.Index())
         {
-            (status, var results) = step.Run(root, Path.Combine(directory, number.ToString()));
+            (status, var results) = step.Run(root, Path.Combine(directory, number.ToString()), command.Verbose);
             outcomes.AddRange(results);
             if (status != 0)
             {
@@ -139,7 +139,9 @@ static int Run(Command command, string root, Runner[] runners, Check[]? checks, 
     {
         if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
     }
-    outcomes.AddRange(Results.Read(verification.Where(File.Exists)));
+    var verified = Results.Read(verification.Where(File.Exists));
+    if (!command.Verbose && status == 0) Child.Write(Results.Totals(verified));
+    outcomes.AddRange(verified);
     if (recording) Results.Save(root, fingerprint, [.. outcomes]);
 
     index ??= BuildIndex.Read(command)?.Index;

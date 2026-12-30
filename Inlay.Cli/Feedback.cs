@@ -27,14 +27,8 @@ internal static class Feedback
         IEnumerable<Outcome> outcomes, Func<string, int, int, bool> changed)
     {
         var timings = Timings(checks, outcomes);
-        var slowest = timings.Where(t => t.Time >= SlowTest).OrderByDescending(t => t.Time).Take(3).ToArray();
-        if (slowest.Length > 0)
-        {
-            yield return "";
-            yield return "Slowest checks";
-            foreach (var (check, time, _) in slowest)
-                yield return $"  {time.TotalSeconds,6:0.0} s  {Name(check)}  {Relative(root, check.File)}:{check.Line}";
-        }
+        foreach (var line in Slowest(root, [.. timings.Where(t => t.Check.Kind != "file")], ".NET tests", SlowTest)) yield return line;
+        foreach (var line in Slowest(root, [.. timings.Where(t => t.Check.Kind == "file")], "JavaScript files", SlowFile)) yield return line;
 
         var selected = checks.Select(c => (c.File, c.Line)).ToHashSet();
         var relevant = findings.Where(f => f.Tests.Any(t => selected.Contains((f.File, t.Line)) && changed(f.File, t.Line, t.EndLine)))
@@ -47,6 +41,18 @@ internal static class Feedback
             foreach (var line in Describe(root, finding)) yield return line;
         if (relevant.Length > Shown)
             yield return $"  {relevant.Length - Shown} more findings. Run dotnet inlay audit to list the findings in every test.";
+    }
+
+    static IEnumerable<string> Slowest(string root, (IndexedCheck Check, TimeSpan Time, int Cases)[] timings, string kind, TimeSpan limit)
+    {
+        var slow = timings.Where(t => t.Time >= limit).OrderByDescending(t => t.Time).ToArray();
+        if (slow.Length == 0) yield break;
+        yield return "";
+        yield return $"{slow.Length} of {timings.Length} {kind} took {limit.TotalSeconds:0} s or longer: " +
+            $"{slow.Sum(t => t.Time.TotalSeconds):0.0} s of {timings.Sum(t => t.Time.TotalSeconds):0.0} s of test time";
+        foreach (var (check, time, _) in slow.Take(Shown))
+            yield return $"  {time.TotalSeconds,6:0.0} s  {Name(check)}  {Relative(root, check.File)}:{check.Line}";
+        if (slow.Length > Shown) yield return $"  {slow.Length - Shown} more";
     }
 
     public static IEnumerable<string> Describe(string root, Finding finding)

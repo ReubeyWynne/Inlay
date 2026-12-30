@@ -13,6 +13,11 @@ Keep C# tests beside their subjects. The local .NET tool generates test projects
 | `Slug.source.test.cs` | The runner recompiles the source with `TEST` defined for internal access. |
 | `Slug.contract.cs` | A separate consumer assembly compiles ordinary C# against the production DLL. |
 
+## Unreleased
+
+- **Changed output**: a passing `test` or `verify` run holds back build messages and test logs. A step that fails still prints everything, and `--verbose` shows all output.
+- [The feedback](#read-the-feedback-after-a-run) lists up to ten slow .NET tests and ten slow JavaScript files, with their share of the test time.
+
 ## What’s new in 0.3.0-preview.9
 
 - [Review feedback after every run](#read-the-feedback-after-a-run). `dotnet inlay test` lists the slowest checks and reports repeated setup, tests that act again after asserting, and slow tests. It reports only tests that your branch adds or changes.
@@ -301,10 +306,14 @@ Inlay checks file contents, including source files, project definitions, evaluat
 
 ## Read the feedback after a run
 
-Every `dotnet inlay test` run ends with the checks that took a second or longer and the new or changed tests that need review.
+A passing `dotnet inlay test` run prints its warnings, the totals for each test project, every slow check and the new or changed tests that need review. It holds back build messages and test logs. A step that fails prints its complete output. Add `--verbose` to see all output while a run is in progress, for example to investigate a test that hangs.
 
 ```text
-Slowest checks
+Building Hyper.Tests
+Testing Hyper.Tests
+Hyper.Tests: 681 passed in 9.3 s
+
+1 of 412 .NET tests took 1 s or longer: 3.5 s of 21.8 s of test time
      3.5 s  Hyper.Tests.BrowserAssetTests.BrowserAssetsLiveInStylesheetsAndScripts  Hyper/BrowserAsset.test.cs:10
 
 Review these new or changed tests (advisory)
@@ -312,7 +321,7 @@ Review these new or changed tests (advisory)
     Extract the shared setup and keep the values that differ visible in each test.
 ```
 
-The feedback never changes the exit code. It covers the tests whose lines differ from the point where your branch left `origin/HEAD`, `origin/main` or `origin/master`, including uncommitted and untracked files. Without a remote branch, it compares the working tree with the last commit. Outside a Git repository it covers every test. A run prints at most ten findings.
+The feedback never changes the exit code. It covers the tests whose lines differ from the point where your branch left `origin/HEAD`, `origin/main` or `origin/master`, including uncommitted and untracked files. Without a remote branch, it compares the working tree with the last commit. Outside a Git repository it covers every test. A run lists at most ten slow .NET tests, ten slow JavaScript files and ten findings.
 
 | Finding | Reported when |
 | --- | --- |
