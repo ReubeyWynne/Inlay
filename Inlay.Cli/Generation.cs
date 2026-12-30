@@ -135,6 +135,9 @@ internal static class Generation
         if (!contract)
         {
             items.Add(Package("Inlay.Build", owner.Version));
+            // The CLI sets INLAY_REPORTS so that every run records durations. Other test projects in the solution are unaffected.
+            props.Add(new XElement("StartArguments", new XAttribute("Condition", "'$(INLAY_REPORTS)' != ''"),
+                "$(StartArguments) --report-trx --report-trx-filename \"$(INLAY_REPORTS)/$(MSBuildProjectName).trx\""));
             if (runner.Framework != "tunit")
                 items.Add(Package("Microsoft.Testing.Extensions.TrxReport", "2.5.2"));
             AddFramework(runner, props, items);

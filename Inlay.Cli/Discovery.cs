@@ -34,6 +34,6 @@ internal static class Discovery
         }
 
         var data = CheckDiscovery.Collect(symbols, compilations, depth, inspection == null ? null : inspection.Record);
-        return new CheckIndex(data.Subjects, data.Checks).WithExternal(runners);
+        return new CheckIndex(data.Subjects, data.Checks) { Findings = data.Findings }.WithExternal(runners);
     }
 }

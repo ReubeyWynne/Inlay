@@ -12,6 +12,7 @@ internal static class CheckDiscovery
         var subjects = symbols.Subjects;
         var ids = subjects.Index().ToDictionary(pair => pair.Item, pair => pair.Index);
         var checks = new List<IndexedCheck>();
+        var tests = new List<Audit.Test>();
         foreach (var (runner, compilation) in compilations)
         {
             var files = runner.Files.ToHashSet();
@@ -25,7 +26,12 @@ internal static class CheckDiscovery
                     List<Evidence>? evidence = observe == null ? null : [];
                     var targets = symbols.Associations(model, node, method, companion, evidence, depth);
                     var check = new IndexedCheck(runner.Path, type, name, tree.FilePath, node.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
-                        kind, targets.Select(t => ids[t]).ToArray());
+                        kind, targets.Select(t => ids[t]).ToArray())
+                    {
+                        EndLine = node.GetLocation().GetLineSpan().EndLinePosition.Line + 1,
+                        Accepted = method == null ? [] : Audit.Accepted(method)
+                    };
+                    if (method != null) tests.Add(new(check, method, (MethodDeclarationSyntax)node, model));
                     checks.Add(check);
                     observe?.Invoke(check, method, evidence!, model);
                 }
@@ -44,7 +50,8 @@ internal static class CheckDiscovery
                 }
             }
         }
-        return new(subjects, checks.OrderBy(c => c.File, StringComparer.Ordinal).ThenBy(c => c.Line).ToArray());
+        return new(subjects, checks.OrderBy(c => c.File, StringComparer.Ordinal).ThenBy(c => c.Line).ToArray(),
+            Audit.Read(tests).OrderBy(f => f.File, StringComparer.Ordinal).ThenBy(f => f.Line).ToArray());
     }
 
     static string RuntimeName(INamedTypeSymbol type) => type.ContainingType is { } parent

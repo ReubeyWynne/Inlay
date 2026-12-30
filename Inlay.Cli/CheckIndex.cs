@@ -2,10 +2,13 @@ namespace Inlay.Cli;
 
 internal sealed record CheckIndex(Subject[] Subjects, IndexedCheck[] Checks)
 {
+    public Finding[] Findings { get; init; } = [];
+
     public static CheckIndex Combine(IEnumerable<IndexData> indexes)
     {
         var subjects = new Dictionary<Subject, int>();
         var checks = new List<IndexedCheck>();
+        var findings = new List<Finding>();
         foreach (var index in indexes)
         {
             var ids = new int[index.Subjects.Length];
@@ -14,9 +17,10 @@ internal sealed record CheckIndex(Subject[] Subjects, IndexedCheck[] Checks)
                 subjects.TryAdd(subject, subjects.Count);
                 ids[i] = subjects[subject];
             }
+            findings.AddRange(index.Findings);
             checks.AddRange(index.Checks.Select(c => c with { Subjects = c.Subjects.Select(i => ids[i]).ToArray() }));
         }
-        return new(subjects.OrderBy(pair => pair.Value).Select(pair => pair.Key).ToArray(), [.. checks]);
+        return new(subjects.OrderBy(pair => pair.Value).Select(pair => pair.Key).ToArray(), [.. checks]) { Findings = [.. findings] };
     }
 
     public CheckIndex WithExternal(Runner[] runners)
@@ -28,7 +32,10 @@ internal sealed record CheckIndex(Subject[] Subjects, IndexedCheck[] Checks)
             var parents = ids.Select(i => Subjects[i].Type).ToHashSet();
             ids.UnionWith(Subjects.Index().Where(s => s.Item.Project == r.Owner.Path && parents.Contains(s.Item.Id))
                 .Select(s => s.Index));
-            return new IndexedCheck(r.Path, r.Owner.Name, Path.GetFileName(r.Path), r.Path, 1, "file", [.. ids]);
+            return new IndexedCheck(r.Path, r.Owner.Name, Path.GetFileName(r.Path), r.Path, 1, "file", [.. ids])
+            {
+                Accepted = item["Justification"] is { Length: > 0 } reason ? new() { [Audit.Slow] = reason } : []
+            };
         });
         return this with { Checks = [.. Checks, .. external] };
     }

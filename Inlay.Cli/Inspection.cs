@@ -15,7 +15,6 @@ internal sealed class Inspection(string root, Runner[] runners, Command options)
     readonly Dictionary<IndexedCheck, Behaviour> checks = [];
     readonly Dictionary<string, Runner> byPath = runners.ToDictionary(r => r.Path);
     readonly List<Declaration> surface = [];
-    readonly Dictionary<IndexedCheck, Finding[]> findings = [];
     readonly HashSet<string> shared = [];
     readonly HashSet<ISymbol> visited = new(SymbolEqualityComparer.Default);
 
@@ -31,13 +30,7 @@ internal sealed class Inspection(string root, Runner[] runners, Command options)
 
     public void Record(IndexedCheck check, IMethodSymbol? method, List<Evidence> evidence, SemanticModel model)
     {
-        if (options.Verb == "mutate") return;
-        if (options.Verb == "audit")
-        {
-            if (method != null && byPath[check.Runner].Framework is "xunit" or "nunit")
-                findings[check] = Audit.Read(method, model, Relative(check.File));
-            return;
-        }
+        if (options.Verb is "mutate" or "audit") return;
         if (method != null && visited.Add(method.ContainingType))
         {
             foreach (var member in method.ContainingType.GetMembers().OfType<IMethodSymbol>())
@@ -152,14 +145,20 @@ internal sealed class Inspection(string root, Runner[] runners, Command options)
         var selected = index.Matching(runners, targets).OrderBy(c => c.File, StringComparer.Ordinal).ThenBy(c => c.Line).ToArray();
         if (command.Verb == "audit")
         {
-            var diagnostics = selected.SelectMany(c => findings.GetValueOrDefault(c) ?? []).ToArray();
-            var analysed = selected.Count(findings.ContainsKey);
-            var skipped = selected.Length - analysed;
-            if (command.Json) Console.WriteLine(Json(new { schemaVersion = 1, analysed, skipped, diagnostics }));
+            var positions = selected.Select(c => (c.File, c.Line)).ToHashSet();
+            var diagnostics = index.Findings.Where(f => f.Tests.Any(t => positions.Contains((f.File, t.Line)))).ToArray();
+            var skipped = selected.Count(c => c.Kind is "file" or "contract");
+            var analysed = selected.Length - skipped;
+            var accepted = selected.SelectMany(c => c.Accepted.OrderBy(a => a.Key, StringComparer.Ordinal).Select(a =>
+                new { code = a.Key, check = $"{c.Type}.{c.Method}", file = Relative(c.File), c.Line, reason = a.Value })).ToArray();
+            if (command.Json) Console.WriteLine(Json(new { schemaVersion = 2, analysed, skipped,
+                diagnostics = diagnostics.Select(d => d with { File = Relative(d.File) }), accepted }));
             else
             {
-                foreach (var d in diagnostics) Console.WriteLine($"{d.File}:{d.Line}  {d.Code}  {d.Check}  {d.Message}");
-                Console.WriteLine($"{analysed} checks analysed · {skipped} skipped · {diagnostics.Length} advisory findings");
+                foreach (var line in diagnostics.SelectMany(d => Feedback.Describe(root, d))) Console.WriteLine(line);
+                if (accepted.Length > 0) Console.WriteLine("Accepted with a reason");
+                foreach (var a in accepted) Console.WriteLine($"  {a.file}:{a.Line}  {a.code}  {a.reason}");
+                Console.WriteLine($"{analysed} checks analysed · {skipped} skipped · {diagnostics.Length} advisory findings · {accepted.Length} accepted");
             }
             return 0;
         }

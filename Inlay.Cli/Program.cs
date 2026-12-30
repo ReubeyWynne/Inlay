@@ -16,7 +16,7 @@ try
             "Missing or stale discovery index. Run dotnet inlay test before --no-build.");
         var runners = Select(command, build.Runners);
         var checks = build.Index.Select(runners, command.Subject, command.CheckName);
-        return Run(command, Path.GetDirectoryName(command.Solution)!, runners, checks, null);
+        return Run(command, Path.GetDirectoryName(command.Solution)!, runners, checks, null, build.Index);
     }
     MSBuildLocator.RegisterDefaults();
     return Execute(command);
@@ -79,12 +79,11 @@ static int Execute(Command command)
         var matches = filtered.Select(runners, command.Subject, command.CheckName);
         if (matches.Length == 0) throw new InvalidOperationException("No matching checks.");
         var full = impact?.All == true && selected.Length == index.Checks.Length && !command.Focused;
-        return Run(command, workspace.Root, runners, full ? null : matches, workspace);
+        return Run(command, workspace.Root, runners, full ? null : matches, workspace, index);
     }
 
-    var checks = !command.Focused ? null :
-        Discovery.Scan(workspace, runners, depth: command.Depth).Select(runners, command.Subject, command.CheckName);
-    return Run(command, workspace.Root, runners, checks, workspace);
+    var discovered = command.Focused ? Discovery.Scan(workspace, runners, depth: command.Depth) : null;
+    return Run(command, workspace.Root, runners, discovered?.Select(runners, command.Subject, command.CheckName), workspace, discovered);
 }
 
 static Runner[] Select(Command command, Runner[] runners)
@@ -100,32 +99,58 @@ static Runner[] Select(Command command, Runner[] runners)
     return runners;
 }
 
-static int Run(Command command, string root, Runner[] runners, Check[]? checks, Workspace? workspace)
+static int Run(Command command, string root, Runner[] runners, Check[]? checks, Workspace? workspace, CheckIndex? index)
 {
-    var directory = Path.Combine(root, "obj", "inlay", "reports", Guid.NewGuid().ToString("N"));
-    var plan = ExecutionPlan.Create(command, runners, checks, Path.Combine(root, "obj", "inlay", "Verification.slnx"), directory);
+    var plan = ExecutionPlan.Create(command, runners, checks, Path.Combine(root, "obj", "inlay", "Verification.slnx"));
     if (command.DryRun)
     {
         if (command.Json) Print(plan);
         else foreach (var step in plan.Steps) Console.WriteLine(step.Executable + " " + string.Join(" ", step.Arguments));
         return 0;
     }
-    if (command.Verb == "verify" || command.Record)
-        return Results.Run(command, workspace!, runners, directory, () => ExecutePlan(command, root, runners, checks, workspace, plan));
-    return ExecutePlan(command, root, runners, checks, workspace, plan);
-}
 
-static int ExecutePlan(Command command, string root, Runner[] runners, Check[]? checks, Workspace? workspace, ExecutionPlan plan)
-{
-    var lastBuild = plan.Steps.LastOrDefault(s => s.Arguments[0] == "build");
-    foreach (var step in plan.Steps)
+    var verify = command.Verb == "verify";
+    var recording = verify || command.Record;
+    var verification = verify ? Results.VerificationReports(command, runners) : [];
+    foreach (var report in verification.Where(File.Exists)) File.Delete(report);
+    if (recording) Results.Clear(root);
+    var fingerprint = recording ? BuildIndex.SourceStamp(command, workspace!, runners) : "";
+    var directory = Path.Combine(root, "obj", "inlay", "reports", Guid.NewGuid().ToString("N"));
+    var outcomes = new List<Outcome>();
+    var status = 0;
+    var built = true;
+    try
     {
-        var status = step.Run(root);
-        if (status != 0) return status;
-        if (step == lastBuild && checks == null && workspace != null)
-            BuildIndex.Update(command, workspace, runners);
+        var lastBuild = plan.Steps.LastOrDefault(s => s.Arguments[0] == "build");
+        foreach (var (number, step) in plan.Steps.Index())
+        {
+            (status, var results) = step.Run(root, Path.Combine(directory, number.ToString()));
+            outcomes.AddRange(results);
+            if (status != 0)
+            {
+                built = step.Arguments[0] != "build";
+                break;
+            }
+            if (step == lastBuild && checks == null && workspace != null)
+                index = BuildIndex.Update(command, workspace, runners);
+        }
     }
-    return 0;
+    finally
+    {
+        if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+    }
+    outcomes.AddRange(Results.Read(verification.Where(File.Exists)));
+    if (recording) Results.Save(root, fingerprint, [.. outcomes]);
+
+    index ??= BuildIndex.Read(command)?.Index;
+    if (built && index != null)
+    {
+        var selected = checks?.Select(c => (c.File, c.Line)).ToHashSet();
+        var paths = runners.Select(r => r.Path).ToHashSet();
+        Feedback.Write(root, [.. index.Checks.Where(c => paths.Contains(c.Runner) && selected?.Contains((c.File, c.Line)) != false)],
+            index.Findings, outcomes);
+    }
+    return status;
 }
 
 static void Print(object value) => Console.WriteLine(JsonSerializer.Serialize(value, JsonSerializerOptions.Web));

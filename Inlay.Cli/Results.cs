@@ -9,6 +9,12 @@ internal sealed record Outcome(string Runner, string Type, string Method, string
 
 internal sealed record Results(string Fingerprint, Outcome[] Cases)
 {
+    /// <summary>Whether forwarded arguments already configure the TRX report.</summary>
+    public static bool OwnsReport(string[] arguments) =>
+        arguments.Any(a => a.StartsWith("--report-trx", StringComparison.Ordinal));
+
+    public static Outcome[] Read(IEnumerable<string> reports) => [.. reports.SelectMany(ReadTrx)];
+
     static IEnumerable<Outcome> ReadTrx(string path)
     {
         var root = XElement.Load(path);
@@ -36,27 +42,19 @@ internal sealed record Results(string Fingerprint, Outcome[] Cases)
         return File.Exists(path) ? JsonSerializer.Deserialize<Results>(File.ReadAllText(path)) : null;
     }
 
-    public static int Run(Command command, Workspace workspace, Runner[] runners, string directory, Func<int> execute)
-    {
-        var path = FileName(workspace.Root);
-        File.Delete(path);
-        var before = BuildIndex.SourceStamp(command, workspace, runners);
-        var reports = runners.Where(r => r.Mode is Mode.Source or Mode.Assembly)
-            .Select(r => Path.Combine(Path.GetDirectoryName(r.Path)!, "obj", command.Configuration, r.Owner.Tfm, "inlay", "results.trx")).ToArray();
-        if (command.Verb == "verify")
-            foreach (var report in reports.Where(File.Exists)) File.Delete(report);
-        else Directory.CreateDirectory(directory);
+    /// <summary>The reports that the verification build writes.</summary>
+    public static string[] VerificationReports(Command command, Runner[] runners) => runners
+        .Where(r => r.Mode is Mode.Source or Mode.Assembly)
+        .Select(r => Path.Combine(Path.GetDirectoryName(r.Path)!, "obj", command.Configuration, r.Owner.Tfm, "inlay", "results.trx")).ToArray();
 
-        var status = execute();
-        if (command.Verb == "test") reports = Directory.GetFiles(directory, "*.trx");
-        var cases = reports.Where(File.Exists).SelectMany(ReadTrx).OrderBy(c => c.Name, StringComparer.Ordinal).ToArray();
-        if (command.Record) Directory.Delete(directory, recursive: true);
-        if (cases.Length > 0)
-        {
-            var temp = path + "." + Guid.NewGuid().ToString("N");
-            File.WriteAllText(temp, JsonSerializer.Serialize(new Results(before, cases)));
-            File.Move(temp, path, true);
-        }
-        return status;
+    public static void Clear(string root) => File.Delete(FileName(root));
+
+    public static void Save(string root, string fingerprint, Outcome[] cases)
+    {
+        if (cases.Length == 0) return;
+        var path = FileName(root);
+        var temp = path + "." + Guid.NewGuid().ToString("N");
+        File.WriteAllText(temp, JsonSerializer.Serialize(new Results(fingerprint, [.. cases.OrderBy(c => c.Name, StringComparer.Ordinal)])));
+        File.Move(temp, path, true);
     }
 }

@@ -12,7 +12,7 @@ internal static class JavaScript
         {
             var reporter = new Uri(Path.Combine(AppContext.BaseDirectory, "node-reporter.mjs")).AbsoluteUri;
             return new(["--test", "--test-reporter=" + reporter, "--test-reporter-destination={report}", runner.Path],
-                "node", root, "node");
+                "node", root, "node") { File = runner.Path, Owner = runner.Owner.Name };
         }
 
         for (var dir = new DirectoryInfo(root); dir != null; dir = dir.Parent)
@@ -20,7 +20,7 @@ internal static class JavaScript
             var cli = Path.Combine(dir.FullName, "node_modules", "vitest", "vitest.mjs");
             if (File.Exists(cli))
                 return new([cli, "run", runner.Path, "--includeTaskLocation", "--reporter=json", "--outputFile={report}"],
-                    "node", root, "vitest");
+                    "node", root, "vitest") { File = runner.Path, Owner = runner.Owner.Name };
         }
         throw new InvalidOperationException($"Install Vitest locally for {runner.Path}.");
     }
@@ -33,7 +33,7 @@ internal static class JavaScript
         return directory;
     }
 
-    public static int Run(Step step)
+    public static (int Status, Outcome[] Outcomes) Run(Step step)
     {
         var report = Path.Combine(Path.GetTempPath(), $"inlay-{Guid.NewGuid():N}.json");
         try
@@ -42,12 +42,19 @@ internal static class JavaScript
             foreach (var arg in step.Arguments)
                 start.ArgumentList.Add(arg is "--test-reporter-destination={report}" or "--outputFile={report}"
                     ? arg.Replace("{report}", report) : arg);
+            var clock = Stopwatch.StartNew();
             using var process = Process.Start(start)!;
             process.WaitForExit();
+            var elapsed = clock.Elapsed;
             if (!File.Exists(report))
                 throw new InvalidOperationException($"{step.Framework} produced no report (exit {process.ExitCode}).");
-            var cases = step.Framework == "node" ? Node(File.ReadLines(report)) : Vitest(File.ReadAllText(report));
-            return Report(cases, process.ExitCode);
+            var cases = (step.Framework == "node" ? Node(File.ReadLines(report)) : Vitest(File.ReadAllText(report))).ToArray();
+            var status = Report(cases, process.ExitCode);
+            var file = Path.GetFileName(step.File!);
+            var totals = cases.CountBy(c => c.Status).Select(p => $"{p.Value} {p.Key}");
+            Console.WriteLine($"{file}: {string.Join(", ", totals)} in {elapsed.TotalSeconds:0.0} s");
+            return (status, [new(Path.GetFileNameWithoutExtension(step.File)!, step.Owner!, file, file, status == 0 ? "Passed" : "Failed",
+                elapsed.TotalMilliseconds, DateTimeOffset.UtcNow, cases.FirstOrDefault(c => c.Status == "failed")?.Message)]);
         }
         finally { File.Delete(report); }
     }
