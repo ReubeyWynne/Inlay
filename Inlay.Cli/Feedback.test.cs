@@ -106,6 +106,33 @@ public class FeedbackTests
         Assert.Equal("  1 more", lines[^1]);
     }
 
+    [Theory]
+    [InlineData(false, "tests/kit.mjs:2 is the first of 2 fixed waits that add up to 12.5 s. Wait for the expected state instead, such as a visible element or a finished request.")]
+    [InlineData(true, "Accepted: It checks a real timeout.")]
+    public void AnUnchangedSlowBrowserFileStillGetsAdvice(bool accepted, string advice)
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var file = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "tests")).FullName, "kit.test.mjs");
+            File.WriteAllText(file, "suite('kit', { script: 'kit.mjs' });");
+            File.WriteAllText(Path.Combine(root, "tests", "kit.mjs"), """
+                // await page.waitForTimeout(90_000);
+                await page.waitForTimeout(12_000);
+                await new Promise(r => setTimeout(r, 500));
+                await new Promise((_, reject) => setTimeout(reject, 60_000));
+                """);
+            var check = Check("kit.test.mjs", 1, 1) with { Type = "kit.test.mjs", File = file, Kind = "file",
+                Accepted = accepted ? new() { ["INLAY307"] = "It checks a real timeout." } : [] };
+
+            var lines = Feedback.Lines(root, [check], [],
+                [new("App.Tests", "kit.test.mjs", "kit.test.mjs", "kit", "Passed", 20_000, default, null)], (_, _, _) => false);
+
+            Assert.Equal(["    20.0 s  tests/kit.test.mjs:1", "            " + advice], lines.TakeLast(2));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
     static IndexedCheck Check(string method, int line, int end) =>
         new("/app/obj/App.Tests.csproj", "T", method, "/app/a.test.cs", line, "example", []) { EndLine = end };
 

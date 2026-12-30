@@ -17,6 +17,7 @@ Keep C# tests beside their subjects. The local .NET tool generates test projects
 
 - **Changed output**: a passing `test` or `verify` run holds back build messages and test logs. A step that fails still prints everything, and `--verbose` shows all output.
 - [The feedback](#read-the-feedback-after-a-run) lists up to ten slow .NET tests and ten slow JavaScript files, with their share of the test time.
+- Every slow JavaScript file comes with advice, even if your branch didn't change it. Inlay names the script whose fixed waits add up to the most time.
 
 ## What’s new in 0.3.0-preview.9
 
@@ -327,7 +328,7 @@ The feedback never changes the exit code. It covers the tests whose lines differ
 | --- | --- |
 | INLAY305 | At least three tests in one class share at least five statements that differ only in literal values. |
 | INLAY306 | A test acts and asserts in three or more rounds. Reading a response body and taking text apart don't count as acting. |
-| INLAY307 | A .NET test takes one second or longer across its cases, or a JavaScript file takes ten seconds or longer. |
+| INLAY307 | A .NET test takes one second or longer across its cases, or a JavaScript file takes ten seconds or longer. Slow JavaScript files are reported in every run that includes them, even if your branch didn't change them. |
 
 Some tests check a sequence or a real timeout on purpose. Accept the finding with a written reason, which reviewers can read in the test and in `dotnet inlay audit`.
 
@@ -336,6 +337,15 @@ Some tests check a sequence or a real timeout on purpose. Accept the finding wit
 ```
 
 `SuppressMessage` is in `System.Diagnostics.CodeAnalysis`. A suppression without a `Justification` has no effect. It works for every finding from INLAY301 to INLAY307. For a JavaScript file, set `Justification` on its `InlayTest` item.
+
+For a slow JavaScript file, Inlay reads the file and the scripts that it names. It adds up the pauses with a constant length, such as `waitForTimeout(500)` and `setTimeout(resolve, 500)`.
+
+```text
+2 of 28 JavaScript files took 10 s or longer: 51.4 s of 421.0 s of test time
+Speed these files up, or accept the cost with a Justification on the InlayTest item (INLAY307, advisory)
+    40.1 s  tests/browser/kit.test.mjs:1
+            tests/browser/kit.mjs:20 is the first of 76 fixed waits that add up to 21.6 s. Wait for the expected state instead, such as a visible element or a finished request.
+```
 
 .NET durations come from a TRX report that the generated runners write during the run. If you forward `--report-trx` yourself, Inlay leaves your report alone and skips the .NET durations. Tests run in parallel, and the first test that uses a library also pays for its start-up, so compare a surprising duration with a focused run.
 
