@@ -50,13 +50,13 @@ internal sealed record BuildIndex(string Fingerprint, string[] Inputs, Runner[] 
         catch (JsonException) { return null; }
     }
 
-    public static void Update(Command command, Workspace workspace, Runner[] runners)
+    public static CheckIndex Update(Command command, Workspace workspace, Runner[] runners)
     {
         var scope = command.Project == null ? null : runners[0].Owner.Name;
         var path = FileName(command, scope);
         var inputs = InputsFor(workspace, runners).Distinct().Order(StringComparer.Ordinal).ToArray();
         var fingerprint = Stamp(command, path, inputs, runners);
-        if (ReadFile(path) is { } previous && previous.Fingerprint == fingerprint && inputs.SequenceEqual(previous.Inputs)) return;
+        if (ReadFile(path) is { } previous && previous.Fingerprint == fingerprint && inputs.SequenceEqual(previous.Inputs)) return previous.Index;
         var managed = runners.Where(r => r.Mode != Mode.External).ToArray();
         var index = CheckIndex.Combine(managed.Select(r => ReadChecks(workspace, r)));
         var standalone = runners.Where(r => r.Mode == Mode.External && !managed.Any(m => m.Owner == r.Owner)).ToArray();
@@ -83,6 +83,7 @@ internal sealed record BuildIndex(string Fingerprint, string[] Inputs, Runner[] 
             File.Move(temp, path, overwrite: true);
         }
         finally { File.Delete(temp); }
+        return index;
     }
 
     static string CheckFile(Workspace workspace, Runner runner) =>

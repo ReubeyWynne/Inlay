@@ -131,6 +131,26 @@ python3 -c 'import json; checks=json.load(open("index.json")); assert sorted(c["
 dotnet inlay test Slug.Id --dry-run --json > plan.json
 if grep -q Other.Tests plan.json; then exit 1; fi
 dotnet inlay generate
+# A run reports its durations and the tests that need review. Outside a Git repository, every test is in scope.
+cat > Buffer/Costly.test.cs <<'CS'
+public class Costly
+{
+    [Fact] public void Waits() { Thread.Sleep(1100); Assert.Equal("a", Slug.Id("a")); }
+    [Fact] public void Sequence()
+    {
+        var a = Slug.Id("a"); Assert.Equal("a", a);
+        var b = Slug.Id("b"); Assert.Equal("b", b);
+        var c = Slug.Id("c"); Assert.Equal("c", c);
+    }
+}
+CS
+dotnet inlay test > feedback.txt
+grep -E 'Costly.test.cs:3  INLAY307  Costly.Waits took' feedback.txt
+grep -E 'Costly.test.cs:4  INLAY306 ' feedback.txt
+dotnet inlay test --check Costly.Sequence --no-build > focused.txt
+grep -F INLAY306 focused.txt
+if grep -F INLAY307 focused.txt; then exit 1; fi
+rm Buffer/Costly.test.cs
 dotnet inlay test
 assembly_index=obj/inlay/Other.Tests/obj/Release.inlay-checks
 source_index=obj/inlay/Other.Tests.Inlay/obj/Release.inlay-checks

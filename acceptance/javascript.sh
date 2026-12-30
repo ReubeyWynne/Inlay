@@ -47,7 +47,9 @@ node -e 'const c=require("./inspect.json"); require("node:assert")(c.length===1 
 dotnet inlay test --dry-run --json > plan.json
 test ! -e cart.ran
 test ! -e payment.ran
-dotnet inlay test
+dotnet inlay test --record | tee run.txt
+grep -E '^cart.test.mjs: 1 todo, 1 passed in [0-9.]+ s$' run.txt
+node -e 'const r=require("./obj/inlay/last-run.json").Cases; require("node:assert")(r.length===2 && r.every(c=>c.DurationMs>0))'
 test -e cart.ran
 test -e payment.ran
 FAIL_PAY=1 dotnet inlay test Cart --no-build

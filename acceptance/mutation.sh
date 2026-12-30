@@ -30,7 +30,7 @@ def read(name):
         return json.load(file)
 
 assert read("plan")["checks"] == ["LimitTests.ChecksTheBoundary", "LimitTests.ComparesWithItself", "LimitTests.ComputesItsOwnExpectation"]
-assert {d["check"]: d["code"] for d in read("audit")["diagnostics"]} == {
+assert {d["tests"][0]["check"]: d["code"] for d in read("audit")["diagnostics"]} == {
     "LimitTests.ComparesWithItself": "INLAY301",
     "LimitTests.ComputesItsOwnExpectation": "INLAY302",
     "LimitTests.Empty": "INLAY303",
